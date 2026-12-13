@@ -282,6 +282,14 @@ def generate_pretrain_diagnostics(
         len(chart_paths),
         diag_dir,
     )
+    report_text = format_pretrain_log_report(
+        health_report=health_report,
+        per_class_rows=per_class_rows,
+        chart_paths=chart_paths,
+    )
+    (diag_dir / "pretrain_summary_report.txt").write_text(report_text, encoding="utf-8")
+    logger.info("\n%s", report_text)
+
     return PretrainDiagnosticsResult(
         diagnostics_dir=diag_dir,
         health_report_path=health_report_path,
@@ -290,6 +298,162 @@ def generate_pretrain_diagnostics(
         health_report=health_report,
         per_class_rows=per_class_rows,
     )
+
+
+def format_pretrain_log_report(
+    health_report: dict[str, Any],
+    per_class_rows: list[dict[str, Any]],
+    chart_paths: dict[str, Path] | None = None,
+) -> str:
+    """
+    Build a human-readable console/log report with 8-point health checks, per-class stats,
+    inline ASCII bar charts (`#` = orig, `:` = aug), and auto-augmentation policy so users
+    never have to open raw JSON/CSV files manually.
+    """
+    s = health_report["summary"]
+    pol = health_report["auto_augmentation_decision"]
+    op = pol.get("online_params", {})
+    mode_tag = " [DRY-RUN PROJECTED]" if health_report.get("dry_run_projected") else ""
+
+    lines: list[str] = [
+        "=" * 96,
+        f"ATFLOWER PRE-TRAINING DATASET & AUGMENTATION REPORT{mode_tag}  |  OVERALL: [{health_report['overall_status']}]",
+        "=" * 96,
+        "1) DATASET FUNNEL & BALANCE SUMMARY:",
+        f"   Raw Scanned : {s['raw_images_scanned']:>5}  |  Clean Unique : {s['clean_images_total']:>5}  |  "
+        f"Median BBox @imgsz : {s['median_bbox_px_at_imgsz'][0]}x{s['median_bbox_px_at_imgsz'][1]} px",
+        f"   Train Orig  : {s['train_original']:>5}  |  +Offline Aug : {s['train_augmented_added']:>+5}  |  "
+        f"Train Final : {s['train_final']:>5}  (Val={s['val_images']}, Test={s['test_images']})",
+        f"   Imbalance R : {s['imbalance_before']:.2f}x -> {s['imbalance_after']:.2f}x  |  "
+        f"Auto Target : {pol['target_min_per_class']}/class  |  Online Preset : '{pol['recommended_online_preset']}'",
+        "",
+        "2) 8-POINT AUTOMATED HEALTH CHECKS:",
+    ]
+    for chk in health_report.get("health_checks", []):
+        lines.append(f"   [{chk['Status']:<4}] {chk['Check']:<38} -> {chk['Detail']}")
+
+    lines.extend(
+        [
+            "",
+            "3) PER-CLASS BREAKDOWN (configs/classes.txt ID 0..9)  [# = Train Orig, : = Offline Aug]:",
+            f"   {'ID':>2} | {'Class Name':<26} | {'Qual':<4} | {'Clean':>5} | {'Orig':>4} | {'+Aug':>5} | "
+            f"{'Final':>5} | {'Mult':>5} | {'Val':>3} | {'Test':>4} | {'Boxes':>5} | Bar",
+            "   " + "-" * 106,
+        ]
+    )
+    max_final = max((int(r["Train Final"]) for r in per_class_rows), default=1) or 1
+    bar_width = 18
+    for r in per_class_rows:
+        orig_n = int(r["Train Orig"])
+        aug_n = int(r["Train Aug Added"])
+        final_n = int(r["Train Final"])
+        orig_bars = int(round((orig_n / max_final) * bar_width))
+        aug_bars = int(round((aug_n / max_final) * bar_width))
+        bar = "#" * orig_bars + ":" * aug_bars
+        lines.append(
+            f"   {r['ID']:>2} | {r['Class Name']:<26} | {r['Quality']:<4} | {r['Clean Total']:>5} | "
+            f"{orig_n:>4} | {aug_n:>+5} | {final_n:>5} | {r['Aug Factor (x)']:>4.2f}x | "
+            f"{r['Val Imgs']:>3} | {r['Test Imgs']:>4} | {r['Train Final Boxes']:>5} | {bar}"
+        )
+
+    lines.extend(
+        [
+            "",
+            "4) LOCKED AUTO-AUGMENTATION POLICY (Shared by YOLOv8, YOLO11, YOLO26):",
+            f"   Offline Mode : {pol['offline_mode_requested']} (enabled={pol['offline_enabled']}, "
+            f"target={pol['target_min_per_class']}/class, max_cap={pol['max_aug_per_image']}x)",
+            f"   Online Preset: {pol['recommended_online_preset']} "
+            f"(degrees={op.get('degrees')}, flipud={op.get('flipud')}, fliplr={op.get('fliplr')}, "
+            f"scale={op.get('scale')}, mosaic={op.get('mosaic')}, close_mosaic={op.get('close_mosaic')}, "
+            f"mixup={op.get('mixup')}, erasing={op.get('erasing')}, "
+            f"hsv_h={op.get('hsv_h')}, hsv_s={op.get('hsv_s')}, hsv_v={op.get('hsv_v')})",
+        ]
+    )
+    for reason in pol.get("rationale", []):
+        lines.append(f"   * {reason}")
+
+    if chart_paths:
+        lines.append("")
+        lines.append("5) AUTO-GENERATED DIAGNOSTIC CHARTS:")
+        for key, p in chart_paths.items():
+            lines.append(f"   - {key:<32}: {p}")
+
+    lines.append("=" * 96)
+    return "\n".join(lines)
+
+
+def display_colab_pretrain_dashboard(
+    prepared_dir: Path,
+    backup_report_dir: Path | None = None,
+) -> dict[str, Any]:
+    """
+    One-call Colab helper: prints the full text/ASCII summary to Colab log, copies charts to
+    Shared Drive report folder (if given), and renders DataFrames + all 4 PNG charts inline.
+    """
+    import shutil
+
+    diag_dir = prepared_dir / "diagnostics"
+    health_path = diag_dir / "pretrain_health_report.json"
+    csv_path = diag_dir / "per_class_diagnostics.csv"
+    if not health_path.exists() or not csv_path.exists():
+        raise FileNotFoundError(
+            f"Diagnostics not found in {diag_dir}. Run Stage 1 (Prepare Dataset) first."
+        )
+
+    health = json.loads(health_path.read_text(encoding="utf-8"))
+    with csv_path.open("r", encoding="utf-8") as f:
+        per_class_rows = [
+            {
+                **row,
+                "ID": int(row["ID"]),
+                "Clean Total": int(row["Clean Total"]),
+                "Train Orig": int(row["Train Orig"]),
+                "Train Aug Added": int(row["Train Aug Added"]),
+                "Train Final": int(row["Train Final"]),
+                "Aug Factor (x)": float(row["Aug Factor (x)"]),
+                "Val Imgs": int(row["Val Imgs"]),
+                "Test Imgs": int(row["Test Imgs"]),
+                "Train Final Boxes": int(row["Train Final Boxes"]),
+            }
+            for row in csv.DictReader(f)
+        ]
+
+    chart_specs = [
+        ("class_balance_and_augment", "กราฟ 1: ความสมดุล 10 คลาส (Original vs Offline Augmented & Splits)", "01_class_balance_and_augment.png"),
+        ("anomaly_and_bbox_diagnostics", "กราฟ 2: Funnel ทำความสะอาดข้อมูล, ความหนาแน่นดอกไม้, ขนาดกรอบ 640px และ Heatmap", "02_anomaly_and_bbox_diagnostics.png"),
+        ("good_vs_bad_and_online_policy", "กราฟ 3: สัดส่วน Good vs Bad รายสายพันธุ์ และพารามิเตอร์ Online YOLO Augmentation", "03_good_vs_bad_and_online_policy.png"),
+        ("augment_preview_grid", "กราฟ 4: ตัวอย่างภาพจริงหลัง Offline Augmentation (ตรวจกรอบและสีด้วยตาเปล่า)", "augment_preview_grid.png"),
+    ]
+    existing_charts = {k: diag_dir / fn for k, _, fn in chart_specs if (diag_dir / fn).exists()}
+
+    # Always emit full formatted report to Colab stdout / log file
+    report_text = format_pretrain_log_report(health, per_class_rows, existing_charts)
+    logger.info("\n%s", report_text)
+
+    if backup_report_dir is not None and diag_dir.exists():
+        shutil.copytree(diag_dir, backup_report_dir, dirs_exist_ok=True)
+        logger.info("Backed up all pre-training diagnostics & charts to: %s", backup_report_dir)
+
+    # Render rich tables & inline PNG charts when inside Jupyter/Colab
+    try:
+        import pandas as pd
+        from IPython.display import Image as IPyImage, Markdown, display
+
+        icon = {"PASS": "✅", "WARN": "⚠️", "FAIL": "❌"}.get(health["overall_status"], "ℹ️")
+        display(Markdown(f"### {icon} Pre-Training Dataset Overall Health: **`{health['overall_status']}`**"))
+        display(pd.DataFrame(health["health_checks"]))
+        display(Markdown("### ตารางสรุปจำนวนภาพและกล่องทั้ง 10 คลาส (อ้างอิง `configs/classes.txt`)"))
+        display(pd.DataFrame(per_class_rows))
+
+        for _, title, fname in chart_specs:
+            p = diag_dir / fname
+            if p.exists():
+                display(Markdown(f"#### {title}"))
+                display(IPyImage(filename=str(p)))
+    except ImportError:
+        pass
+
+    return health
 
 
 def _plot_class_balance_and_augment(

@@ -109,10 +109,16 @@ def test_train_only_augmentation_zero_leakage_and_diagnostics_charts(
     assert all("__aug" not in p.name for p in val_files)
     assert all("__aug" not in p.name for p in test_files)
 
-    # 2. All 4 diagnostic PNG charts + health report + per-class CSV generated cleanly
+    # 2. All 4 diagnostic PNG charts + health report + per-class CSV + text log report generated cleanly
     assert res.diagnostics is not None
     assert res.diagnostics.health_report_path.exists()
     assert res.diagnostics.per_class_csv_path.exists()
+    summary_txt = res.diagnostics.diagnostics_dir / "pretrain_summary_report.txt"
+    assert summary_txt.exists()
+    txt = summary_txt.read_text(encoding="utf-8")
+    assert "ATFLOWER PRE-TRAINING DATASET & AUGMENTATION REPORT" in txt
+    assert "1: marigold_good" in txt
+    assert "8-POINT AUTOMATED HEALTH CHECKS" in txt
     assert res.diagnostics.health_report["overall_status"] in ("PASS", "WARN")
     for key in (
         "class_balance_and_augment",
