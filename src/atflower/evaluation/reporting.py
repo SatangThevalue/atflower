@@ -51,10 +51,20 @@ def write_comparison_reports(summary: dict[str, Any], output_dir: Path) -> dict[
     df.to_csv(csv_path, index=False)
     artifacts["comparison_csv"] = csv_path
 
+    exp_id = str(summary.get("experiment_id") or "").strip()
+    if exp_id:
+        named_csv = output_dir / f"atflower_benchmark_{exp_id}.csv"
+        df.to_csv(named_csv, index=False)
+        artifacts["named_comparison_csv"] = named_csv
+
     if rows:
         chart_path = _plot_mae_and_scoreboard(summary, output_dir)
         if chart_path is not None:
             artifacts["comparison_chart"] = chart_path
+            if exp_id:
+                named_chart = output_dir / f"atflower_benchmark_{exp_id}.png"
+                named_chart.write_bytes(chart_path.read_bytes())
+                artifacts["named_comparison_chart"] = named_chart
 
     return artifacts
 

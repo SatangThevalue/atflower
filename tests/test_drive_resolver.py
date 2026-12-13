@@ -16,6 +16,7 @@ from atflower.colab.drive_resolver import (
 @pytest.mark.parametrize(
     "raw_input,expected",
     [
+        ("https://drive.google.com/drive/u/0/folders/1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0", "1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0"),
         ("https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWx?usp=sharing", "1AbCdEfGhIjKlMnOpQrStUvWx"),
         ("https://drive.google.com/drive/u/1/folders/1AbCdEfGhIjKlMnOpQrStUvWx", "1AbCdEfGhIjKlMnOpQrStUvWx"),
         ("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWx", "1AbCdEfGhIjKlMnOpQrStUvWx"),

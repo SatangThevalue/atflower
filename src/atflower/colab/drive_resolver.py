@@ -207,7 +207,7 @@ def _ensure_drive_shortcut(service: Any, folder_id: str, shortcut_name: str) -> 
 
 
 def resolve_shared_drive_root(
-    url_or_id: str,
+    url_or_id: str | None = None,
     mount_point: str | Path | None = None,
     shortcut_name: str | None = None,
     auto_create_shortcut: bool = True,
@@ -216,20 +216,22 @@ def resolve_shared_drive_root(
 ) -> DriveWorkspacePaths:
     """
     Resolve a Gmail-shared Google Drive Folder ID/URL into a mounted POSIX workspace.
+    Falls back to `configs/colab_drive.yaml` -> `drive.default_folder_url` if `url_or_id` is blank.
 
     Also works smoothly in Local mode if `url_or_id` is already an existing local directory path.
     """
     cfg = load_colab_drive_config(drive_config_path) if drive_config_path else ColabDriveConfig()
+    effective_url_or_id = (url_or_id or "").strip() or cfg.drive.default_folder_url
     effective_mount = Path(mount_point or cfg.drive.mount_point)
     effective_shortcut = shortcut_name or cfg.drive.shortcut_name
 
     # Local path passthrough (for local PC testing or pre-mounted custom path)
-    local_candidate = Path(url_or_id).expanduser()
+    local_candidate = Path(effective_url_or_id).expanduser()
     if local_candidate.exists() and local_candidate.is_dir():
         logger.info("Using local directory as workspace root: %s", local_candidate)
         return init_drive_workspace_layout(local_candidate, cfg, create_dirs=True)
 
-    folder_id = extract_folder_id(url_or_id)
+    folder_id = extract_folder_id(effective_url_or_id)
     logger.debug("Extracted Google Drive Folder ID: %s (mount_point=%s)", folder_id, effective_mount)
 
     # Tier 1A: Check already-mounted shortcut target path (works in Colab & unit tests)

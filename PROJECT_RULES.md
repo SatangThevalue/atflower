@@ -72,3 +72,16 @@
   - สิทธิ์ **Viewer**: สำหรับสมาชิกหรือลูกค้าที่เปิด Gradio UI เพื่อตรวจสอบผลอย่างเดียว
 - ห้ามนำ `GITHUB_TOKEN` หรือ API Keys ใส่ในเซลล์ Notebook โดยตรง ให้ใช้ **Colab Secrets** (เมนูรูปกุญแจด้านซ้ายใน Colab) เสมอ
 - ไฟล์ `hailo_dataflow_compiler-*.whl` เก็บไว้ที่ `<DRIVE_ROOT>/99_tools/hailo_wheels/` เท่านั้น ห้ามอัปโหลดขึ้น GitHub
+
+---
+
+## Rule 7: Automatic Multi-User Naming & Team Ledger (Zero Overwrite Policy)
+
+- เมื่อสมาชิกหลายคนใช้งาน Shared Google Drive โฟลเดอร์เดียวกัน (`1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0`) ต้องใช้ระบบตั้งชื่ออัตโนมัติใน `src/atflower/naming.py` เพื่อป้องกันการเขียนทับไฟล์ของเพื่อนร่วมทีม:
+  - **Experiment ID อัตโนมัติ**: `exp_<YYYYMMDD_HHMMSS>_<scale>_<hw_arch>_<operator>_<hash6>` (เลือกโหมด `auto_new` หรือ `resume_latest` ใน Colab)
+  - **ชื่อไฟล์น้ำหนักและโมเดลอัตโนมัติ**:
+    - PyTorch: `atflower_<variant>_<exp_id>_best.pt`
+    - ONNX: `atflower_<variant>_<exp_id>_img640.onnx`
+    - Hailo HEF: `atflower_<variant>_<exp_id>_img640_<hw_arch>.hef`
+    - Benchmark: `atflower_benchmark_<exp_id>.csv` และ `.png`
+  - **ทะเบียนกลางของทีม**: ระบบบันทึกทุกการรันลง `03_runs/_TEAM_EXPERIMENTS_LEDGER.csv` อัตโนมัติ ห้ามลบทิ้งด้วยมือ

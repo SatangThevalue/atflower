@@ -3,6 +3,8 @@
 # =============================================================================
 
 drive:
+  # Default Shared Google Drive URL (editable anytime in Colab Notebook Form or CLI)
+  default_folder_url: "https://drive.google.com/drive/u/0/folders/1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0"
   mount_point: "/content/drive"
   shortcut_name: "atflower_shared_workspace"
   auto_create_shortcut: true

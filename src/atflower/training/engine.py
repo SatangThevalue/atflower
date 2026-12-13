@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gc
 import json
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +28,7 @@ from atflower.config import (
     resolve_project_path,
 )
 from atflower.logging_utils import get_logger
+from atflower.naming import build_artifact_names, record_team_ledger
 from atflower.training.drive_sync import (
     read_run_state,
     stage_dataset_to_local_ssd,
@@ -311,6 +313,20 @@ def train_all_versions(
 
         final_best = persistent_model_dir / "weights" / "best.pt"
         final_last = persistent_model_dir / "weights" / "last.pt"
+        artifact_names = build_artifact_names(
+            project_name=pipeline_cfg.project.name,
+            weights_filename=spec.weights,
+            model_key=spec.key,
+            experiment_id=exp_id,
+            imgsz=pipeline_cfg.training.imgsz,
+            hw_arch=pipeline_cfg.export.target_hw_arch,
+        )
+        canonical_best: Path | None = None
+        if final_best.exists():
+            canonical_best = persistent_model_dir / "weights" / artifact_names.best_pt
+            shutil.copy2(final_best, canonical_best)
+            logger.info("Saved auto-named weight: %s", canonical_best.name)
+
         write_run_state(
             persistent_model_dir,
             {
@@ -321,7 +337,17 @@ def train_all_versions(
                 "dataset_sha256": dataset_sha256,
                 "elapsed_seconds": round(elapsed, 2),
                 "best_weights": str(final_best) if final_best.exists() else None,
+                "canonical_best_weights": str(canonical_best) if canonical_best else None,
             },
+        )
+        record_team_ledger(
+            runs_root=persistent_exp_dir.parent,
+            experiment_id=exp_id,
+            stage=f"train:{spec.key}",
+            status="completed",
+            hw_arch=pipeline_cfg.export.target_hw_arch,
+            dataset_sha256=dataset_sha256,
+            notes=canonical_best.name if canonical_best else "",
         )
 
         summaries.append(

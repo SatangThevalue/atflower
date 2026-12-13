@@ -29,6 +29,7 @@ from atflower.config import (
 from atflower.export.hef_exporter import compile_model_to_hef
 from atflower.export.onnx_exporter import export_model_to_onnx
 from atflower.logging_utils import get_logger
+from atflower.naming import build_artifact_names, record_team_ledger
 
 logger = get_logger(__name__)
 
@@ -100,16 +101,17 @@ def write_compile_all_hef_script(
     ]
     for entry in model_entries:
         k = entry["model_key"]
+        hef_stem = Path(entry["onnx_path"]).stem
         lines.extend(
             [
-                f'echo "=== Compiling {k} -> {k}_${{HW_ARCH}}.hef ==="',
+                f'echo "=== Compiling {k} -> {hef_stem}_${{HW_ARCH}}.hef ==="',
                 "python3 edge_rpi5/compile_hef_dfc.py \\",
                 f'  --onnx "{entry["onnx_path"]}" \\',
                 f'  --model-name "{k}" \\',
                 '  --hw-arch "${HW_ARCH}" \\',
                 '  --calib-dir "${CALIB_DIR}" \\',
                 f'  --alls "{entry["alls_path"]}" \\',
-                f'  --output-hef "{exp_exports_dir / k / f"{k}_${{HW_ARCH}}.hef"}" \\',
+                f'  --output-hef "{exp_exports_dir / k / f"{hef_stem}_${{HW_ARCH}}.hef"}" \\',
                 f"  --imgsz {imgsz}",
                 "",
             ]
@@ -166,17 +168,26 @@ def export_all_versions(
 
         model_out_dir = exp_exports_dir / spec.key
         model_out_dir.mkdir(parents=True, exist_ok=True)
+        artifact_names = build_artifact_names(
+            project_name=pipeline_cfg.project.name,
+            weights_filename=spec.weights,
+            model_key=spec.key,
+            experiment_id=exp_id,
+            imgsz=pipeline_cfg.export.imgsz,
+            hw_arch=pipeline_cfg.export.target_hw_arch,
+        )
 
-        logger.info("Exporting '%s' -> static ONNX...", spec.display_name)
+        logger.info("Exporting '%s' -> static ONNX (%s)...", spec.display_name, artifact_names.onnx)
         onnx_res = export_model_to_onnx(
             weights_pt=best_pt,
             output_dir=model_out_dir,
             export_cfg=pipeline_cfg.export,
             model_spec=spec,
             sample_images=test_images,
+            output_filename=artifact_names.onnx,
         )
 
-        logger.info("Compiling '%s' -> Hailo .hef (%s)...", spec.display_name, pipeline_cfg.export.target_hw_arch)
+        logger.info("Compiling '%s' -> Hailo .hef (%s)...", spec.display_name, artifact_names.hef)
         hef_res = compile_model_to_hef(
             weights_pt=best_pt,
             onnx_path=onnx_res.onnx_path,
@@ -187,6 +198,8 @@ def export_all_versions(
             model_spec=spec,
             wheels_dir=wheels_dir,
             repo_root=root,
+            hef_filename=artifact_names.hef,
+            alls_filename=artifact_names.alls,
         )
 
         cal = calibrated_map.get(spec.key, {})
@@ -251,4 +264,13 @@ def export_all_versions(
     (exp_exports_dir / "deployment_manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
+    if runs_root is not None:
+        record_team_ledger(
+            runs_root=runs_root,
+            experiment_id=exp_id,
+            stage="export",
+            status="completed",
+            hw_arch=pipeline_cfg.export.target_hw_arch,
+            notes=f"{len(exported_entries)} model(s) exported",
+        )
     return manifest

@@ -120,10 +120,14 @@ class ATFlowerInferenceEngine:
 
         if self.runs_dir and self.runs_dir.exists():
             for key in keys:
-                best_pt = self.runs_dir / key / "weights" / "best.pt"
+                weights_dir = self.runs_dir / key / "weights"
+                if not weights_dir.is_dir():
+                    continue
+                named_pts = sorted(weights_dir.glob("atflower_*_best.pt"))
+                best_pt = named_pts[-1] if named_pts else (weights_dir / "best.pt")
                 if best_pt.exists():
                     cal = self.calibrated_thresholds.get(key, {})
-                    label = f"{key} (PyTorch .pt)"
+                    label = f"{key} (PyTorch .pt — {best_pt.name})"
                     discovered[label] = DiscoveredModel(
                         label=label,
                         model_key=key,
@@ -135,10 +139,14 @@ class ATFlowerInferenceEngine:
 
         if self.exports_dir and self.exports_dir.exists():
             for key in keys:
-                onnx_file = self.exports_dir / key / f"{key}.onnx"
+                exp_dir = self.exports_dir / key
+                if not exp_dir.is_dir():
+                    continue
+                named_onnx = sorted(exp_dir.glob("*.onnx"))
+                onnx_file = named_onnx[-1] if named_onnx else (exp_dir / f"{key}.onnx")
                 if onnx_file.exists():
                     cal = self.calibrated_thresholds.get(key, {})
-                    label = f"{key} (ONNX .onnx)"
+                    label = f"{key} (ONNX — {onnx_file.name})"
                     discovered[label] = DiscoveredModel(
                         label=label,
                         model_key=key,

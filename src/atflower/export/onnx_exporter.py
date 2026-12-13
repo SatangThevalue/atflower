@@ -99,6 +99,7 @@ def export_model_to_onnx(
     export_cfg: ExportConfig,
     model_spec: ModelSpec,
     sample_images: list[Path] | None = None,
+    output_filename: str | None = None,
 ) -> OnnxExportResult:
     """Export trained `.pt` checkpoint to static `.onnx` and verify via ONNXRuntime."""
     from ultralytics import YOLO
@@ -110,7 +111,7 @@ def export_model_to_onnx(
     model = YOLO(str(weights_pt))
     exported_file = Path(model.export(**kwargs))
 
-    target_onnx = output_dir / f"{model_spec.key}.onnx"
+    target_onnx = output_dir / (output_filename or f"{model_spec.key}.onnx")
     if exported_file.resolve() != target_onnx.resolve():
         shutil.copy2(exported_file, target_onnx)
 

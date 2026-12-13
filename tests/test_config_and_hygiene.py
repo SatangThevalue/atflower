@@ -91,25 +91,29 @@ def test_repo_hygiene_blocks_binaries_and_secrets(repo_root: Path, tmp_path: Pat
 
 
 def test_logging_level_controls_debug_output(tmp_path: Path, capsys) -> None:
+    import logging
+
     from atflower.logging_utils import get_logger, setup_logging
 
     log_file = tmp_path / "debug.log"
+    try:
+        # Default INFO level must NOT emit DEBUG noise to stdout, while file still captures DEBUG
+        setup_logging(level="INFO", log_file=log_file)
+        log = get_logger("atflower.test_mod")
+        log.debug("hidden_debug_msg")
+        log.info("visible_info_msg")
+        captured = capsys.readouterr()
+        assert "hidden_debug_msg" not in captured.out
+        assert "visible_info_msg" in captured.out
+        assert "hidden_debug_msg" in log_file.read_text(encoding="utf-8")
 
-    # Default INFO level must NOT emit DEBUG noise to stdout, while file still captures DEBUG
-    setup_logging(level="INFO", log_file=log_file)
-    log = get_logger("atflower.test_mod")
-    log.debug("hidden_debug_msg")
-    log.info("visible_info_msg")
-    captured = capsys.readouterr()
-    assert "hidden_debug_msg" not in captured.out
-    assert "visible_info_msg" in captured.out
-    assert "hidden_debug_msg" in log_file.read_text(encoding="utf-8")
-
-    # Switching to DEBUG emits DEBUG messages cleanly to stdout
-    setup_logging(level="DEBUG")
-    log.debug("now_visible_debug_msg")
-    captured2 = capsys.readouterr()
-    assert "now_visible_debug_msg" in captured2.out
+        # Switching to DEBUG emits DEBUG messages cleanly to stdout
+        setup_logging(level="DEBUG")
+        log.debug("now_visible_debug_msg")
+        captured2 = capsys.readouterr()
+        assert "now_visible_debug_msg" in captured2.out
+    finally:
+        logging.getLogger("atflower").handlers.clear()
 
 
 def test_models_registry_with_scale(repo_root: Path) -> None:

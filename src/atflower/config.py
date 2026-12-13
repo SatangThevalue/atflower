@@ -287,6 +287,7 @@ class DriveFoldersConfig(BaseModel):
 
 
 class ColabDriveInnerConfig(BaseModel):
+    default_folder_url: str = "https://drive.google.com/drive/u/0/folders/1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0"
     mount_point: str = "/content/drive"
     shortcut_name: str = "atflower_shared_workspace"
     auto_create_shortcut: bool = True

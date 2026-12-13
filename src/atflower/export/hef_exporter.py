@@ -50,6 +50,7 @@ def generate_alls_script(
     model_spec: ModelSpec,
     export_cfg: ExportConfig,
     output_dir: Path,
+    alls_filename: str | None = None,
 ) -> Path:
     """Write a version-specific Hailo Model Optimization Script (`.alls`)."""
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -60,7 +61,7 @@ def generate_alls_script(
         f"compression_level={model_spec.hailo_export.compression_level})",
     ]
     lines.extend(model_spec.hailo_export.alls_extra_lines)
-    alls_path = output_dir / f"{model_spec.key}_{export_cfg.target_hw_arch}.alls"
+    alls_path = output_dir / (alls_filename or f"{model_spec.key}_{export_cfg.target_hw_arch}.alls")
     alls_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return alls_path
 
@@ -124,12 +125,14 @@ def compile_model_to_hef(
     model_spec: ModelSpec,
     wheels_dir: Path | None = None,
     repo_root: Path | None = None,
+    hef_filename: str | None = None,
+    alls_filename: str | None = None,
 ) -> HefExportResult:
     """Compile a single YOLO version (YOLOv8 / YOLO11 / YOLO26) to Hailo `.hef`."""
     root = repo_root or Path.cwd()
-    alls_path = generate_alls_script(model_spec, export_cfg, output_dir)
+    alls_path = generate_alls_script(model_spec, export_cfg, output_dir, alls_filename=alls_filename)
     hw_arch = export_cfg.target_hw_arch
-    target_hef = output_dir / f"{model_spec.key}_{hw_arch}.hef"
+    target_hef = output_dir / (hef_filename or f"{model_spec.key}_{hw_arch}.hef")
 
     if not export_cfg.compile_hef:
         return HefExportResult(
