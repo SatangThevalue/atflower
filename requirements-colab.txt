@@ -1,0 +1,15 @@
+# Pinned/tested dependencies for Google Colab x86_64 GPU runtimes
+# Install via: pip install -q -r requirements-colab.txt && pip install -q --no-deps -e .
+ultralytics>=8.3.50
+gradio>=5.0.0
+pydantic>=2.6.0
+PyYAML>=6.0.1
+opencv-python-headless>=4.9.0
+onnx>=1.15.0
+onnxruntime>=1.17.0
+onnxslim>=0.1.31
+scikit-learn>=1.3.0
+pandas>=2.0.0
+matplotlib>=3.8.0
+Pillow>=10.0.0
+google-api-python-client>=2.100.0

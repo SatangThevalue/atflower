@@ -1,0 +1,10 @@
+# Normalize text files to LF across Linux, macOS, Windows, and Colab
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.txt text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.ipynb text eol=lf

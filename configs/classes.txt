@@ -1,0 +1,10 @@
+10: pansy_bad
+1: marigold_good
+2: marigold_bad
+3: dianthus_good
+4: dianthus_bad
+5: beautiful_dianthus_good
+6: beautiful_dianthus_bad
+7: persian_violet_good
+8: persian_violet_bad
+9: pansy_good

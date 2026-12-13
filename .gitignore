@@ -1,0 +1,84 @@
+# =============================================================================
+# ATFlower — Strict Code-Only .gitignore
+# Rule: NEVER commit datasets, images, videos, weights, ONNX, HEF, wheels, or secrets!
+# =============================================================================
+
+# --- Datasets & Media (1.71 GB+ local data MUST NEVER enter Git) ---
+/data/
+/datasets/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.bmp
+*.tif
+*.tiff
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.gif
+*.zip
+*.tar
+*.tar.gz
+*.7z
+# Allow intentional documentation diagrams if placed in docs/assets/
+!docs/assets/*.png
+!docs/assets/*.svg
+
+# --- Model Weights, Exports & Hailo Artifacts ---
+/runs/
+/exports/
+/reports/
+/weights/
+/checkpoints/
+/hailo_kit/
+*.pt
+*.pth
+*.onnx
+*.hef
+*.har
+*.npz
+*.tflite
+*.engine
+*.mlmodel
+*.whl
+
+# --- Secrets & Environment ---
+.env
+.env.*
+!.env.example
+credentials*.json
+*secret*.json
+token.json
+*.pem
+*.key
+
+# --- Python / Packaging / Virtual Environments ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+hailo_dfc_venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Jupyter / Colab / IDE / OS ---
+.ipynb_checkpoints/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+logs/
+*.log

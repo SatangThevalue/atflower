@@ -1,0 +1,314 @@
+"""
+Deterministic Stratified Dataset Splitter, Pre-Resizer & Canonical `data.yaml` Generator.
+
+Ensures that YOLOv8, YOLO11, and YOLO26 train and evaluate on the EXACT same split
+(identified by an immutable `dataset_sha256` fingerprint) and strict 10-class schema from
+`configs/classes.txt`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import shutil
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+from PIL import Image, ImageOps
+
+from atflower.config import (
+    ClassRegistry,
+    PipelineConfig,
+    load_class_registry,
+    resolve_project_path,
+)
+from atflower.data.calibration import export_hailo_calibration_set
+from atflower.data.label_studio import SampleRecord, ingest_label_studio_exports
+from atflower.data.validator import validate_and_clean_records
+
+
+@dataclass
+class PrepareResult:
+    prepared_dir: Path
+    data_yaml_path: Path | None
+    qa_report_path: Path
+    split_manifest_path: Path
+    dataset_sha256: str
+    split_counts: dict[str, int]
+    qa_report: dict[str, Any]
+    calib_summary: dict[str, Any] | None
+
+
+def _stratified_group_split(
+    records: list[SampleRecord],
+    train_ratio: float,
+    val_ratio: float,
+    test_ratio: float,
+    seed: int,
+) -> dict[str, list[SampleRecord]]:
+    """
+    Deterministic stratified split grouped by MD5 hash (zero data leakage)
+    and stratified by `primary_class_id` so every class (including smallest class)
+    is proportionally represented across train, val, and test.
+    """
+    rng = random.Random(seed)
+
+    # Group by MD5 so identical images can NEVER cross split boundaries
+    md5_groups: dict[str, list[SampleRecord]] = defaultdict(list)
+    for rec in records:
+        md5_groups[rec.md5].append(rec)
+
+    strata: dict[int, list[str]] = defaultdict(list)
+    for md5 in sorted(md5_groups.keys()):
+        primary_cid = md5_groups[md5][0].primary_class_id
+        strata[primary_cid].append(md5)
+
+    splits: dict[str, list[SampleRecord]] = {"train": [], "val": [], "test": []}
+
+    for cid in sorted(strata.keys()):
+        group_ids = list(strata[cid])
+        rng.shuffle(group_ids)
+        n = len(group_ids)
+        if n == 1:
+            n_train, n_val, n_test = 1, 0, 0
+        elif n == 2:
+            n_train, n_val, n_test = 1, 1, 0
+        else:
+            n_test = max(1, int(round(n * test_ratio)))
+            n_val = max(1, int(round(n * val_ratio)))
+            n_train = n - n_val - n_test
+            if n_train < 1:
+                n_train = 1
+                remaining = n - 1
+                n_val = max(1, remaining // 2)
+                n_test = remaining - n_val
+
+        train_ids = group_ids[:n_train]
+        val_ids = group_ids[n_train : n_train + n_val]
+        test_ids = group_ids[n_train + n_val :]
+
+        for gid in train_ids:
+            splits["train"].extend(md5_groups[gid])
+        for gid in val_ids:
+            splits["val"].extend(md5_groups[gid])
+        for gid in test_ids:
+            splits["test"].extend(md5_groups[gid])
+
+    for split_name in splits:
+        splits[split_name].sort(key=lambda r: r.unique_output_stem)
+
+    return splits
+
+
+def _compute_dataset_sha256(
+    splits: dict[str, list[SampleRecord]],
+    registry: ClassRegistry,
+) -> str:
+    """Deterministic SHA-256 fingerprint over authoritative classes + exact split membership + labels."""
+    hasher = hashlib.sha256()
+    hasher.update("\n".join(registry.names).encode("utf-8"))
+    for split_name in ("train", "val", "test"):
+        hasher.update(f"\n[{split_name}]\n".encode("utf-8"))
+        for rec in splits[split_name]:
+            box_sig = ";".join(b.to_yolo_line() for b in rec.boxes)
+            line = f"{rec.unique_output_stem}|{rec.md5}|{box_sig}\n"
+            hasher.update(line.encode("utf-8"))
+    return hasher.hexdigest()
+
+
+def _save_prepared_image(
+    src_path: Path,
+    dst_path: Path,
+    max_side: int | None,
+    jpeg_quality: int,
+) -> tuple[int, int]:
+    """Save EXIF-corrected image (optionally pre-resized to `max_side`) as clean JPEG."""
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(src_path) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        w, h = im.size
+        if max_side is not None and max(w, h) > max_side:
+            scale = max_side / float(max(w, h))
+            new_w = max(1, int(round(w * scale)))
+            new_h = max(1, int(round(h * scale)))
+            im = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
+            w, h = new_w, new_h
+        im.save(dst_path, format="JPEG", quality=jpeg_quality, optimize=True)
+    return w, h
+
+
+def prepare_dataset(
+    pipeline_cfg: PipelineConfig,
+    input_dir: Path | None = None,
+    prepared_dir: Path | None = None,
+    classes_file: Path | None = None,
+    base_dir: Path | None = None,
+    dry_run: bool = False,
+) -> PrepareResult:
+    """
+    End-to-end Stage 1 Data Preparation:
+      1. Load strict 10-class master schema from `configs/classes.txt`.
+      2. Ingest all Label Studio folders & remap local class IDs strictly into Master IDs (0..9).
+      3. Run QA checks, MD5 deduplication, and micro-box filtering.
+      4. Deterministic stratified split (train/val/test) + compute immutable `dataset_sha256`.
+      5. Unless `dry_run=True`, write pre-resized images, YOLO labels, `data.yaml`, and `hailo_calib/`.
+    """
+    resolved_classes = classes_file or resolve_project_path(pipeline_cfg.dataset.classes_file, base_dir)
+    resolved_input = input_dir or resolve_project_path(pipeline_cfg.dataset.input_dir, base_dir)
+    resolved_prepared = prepared_dir or resolve_project_path(pipeline_cfg.dataset.prepared_dir, base_dir)
+
+    registry = load_class_registry(resolved_classes)
+    raw_records, ingestion_stats = ingest_label_studio_exports(
+        input_dir=resolved_input,
+        registry=registry,
+        min_bbox_norm_size=pipeline_cfg.dataset.min_bbox_norm_size,
+    )
+    validated = validate_and_clean_records(
+        records=raw_records,
+        ingestion_stats=ingestion_stats,
+        registry=registry,
+        dedup_policy=pipeline_cfg.dataset.dedup_policy,
+        drop_empty_labels=pipeline_cfg.dataset.drop_empty_labels,
+    )
+
+    ratios = pipeline_cfg.dataset.split_ratios
+    splits = _stratified_group_split(
+        records=validated.records,
+        train_ratio=ratios.train,
+        val_ratio=ratios.val,
+        test_ratio=ratios.test,
+        seed=pipeline_cfg.project.seed,
+    )
+    dataset_sha256 = _compute_dataset_sha256(splits, registry)
+
+    resolved_prepared.mkdir(parents=True, exist_ok=True)
+    qa_report_path = resolved_prepared / "qa_report.json"
+    split_manifest_path = resolved_prepared / "split_manifest.json"
+
+    split_class_breakdown: dict[str, dict[str, int]] = {}
+    manifest_items: dict[str, list[dict[str, Any]]] = {}
+    for split_name in ("train", "val", "test"):
+        c_counter: Counter[int] = Counter()
+        entries: list[dict[str, Any]] = []
+        for rec in splits[split_name]:
+            for b in rec.boxes:
+                c_counter[b.class_id] += 1
+            entries.append(
+                {
+                    "stem": rec.unique_output_stem,
+                    "filename": f"{rec.unique_output_stem}.jpg",
+                    "source_folder": rec.source_folder,
+                    "source_image": rec.image_path.name,
+                    "md5": rec.md5,
+                    "box_count": rec.box_count,
+                    "primary_class_id": rec.primary_class_id,
+                    "class_counts": dict(sorted(Counter(b.class_id for b in rec.boxes).items())),
+                }
+            )
+        manifest_items[split_name] = entries
+        split_class_breakdown[split_name] = {
+            registry.id_to_name(cid): int(c_counter[cid]) for cid in range(registry.num_classes)
+        }
+
+    split_counts = {k: len(v) for k, v in splits.items()}
+    split_manifest = {
+        "dataset_sha256": dataset_sha256,
+        "seed": pipeline_cfg.project.seed,
+        "authoritative_classes": registry.as_yolo_names_dict(),
+        "split_ratios": ratios.model_dump(),
+        "split_image_counts": split_counts,
+        "split_class_box_counts": split_class_breakdown,
+        "dry_run": dry_run,
+        "splits": manifest_items,
+    }
+
+    qa_report_path.write_text(
+        json.dumps(validated.qa_report, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    split_manifest_path.write_text(
+        json.dumps(split_manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+    if dry_run:
+        return PrepareResult(
+            prepared_dir=resolved_prepared,
+            data_yaml_path=None,
+            qa_report_path=qa_report_path,
+            split_manifest_path=split_manifest_path,
+            dataset_sha256=dataset_sha256,
+            split_counts=split_counts,
+            qa_report=validated.qa_report,
+            calib_summary=None,
+        )
+
+    # Clean old images/labels subdirs to avoid stale files from prior runs
+    for sub in ("images", "labels"):
+        sub_path = resolved_prepared / sub
+        if sub_path.exists():
+            shutil.rmtree(sub_path)
+
+    prepared_image_map: dict[str, Path] = {}
+    for split_name in ("train", "val", "test"):
+        img_dir = resolved_prepared / "images" / split_name
+        lbl_dir = resolved_prepared / "labels" / split_name
+        img_dir.mkdir(parents=True, exist_ok=True)
+        lbl_dir.mkdir(parents=True, exist_ok=True)
+
+        for rec in splits[split_name]:
+            out_img = img_dir / f"{rec.unique_output_stem}.jpg"
+            out_lbl = lbl_dir / f"{rec.unique_output_stem}.txt"
+            _save_prepared_image(
+                src_path=rec.image_path,
+                dst_path=out_img,
+                max_side=pipeline_cfg.dataset.pre_resize_max_side,
+                jpeg_quality=pipeline_cfg.dataset.jpeg_quality,
+            )
+            prepared_image_map[rec.unique_output_stem] = out_img
+            label_content = "\n".join(b.to_yolo_line() for b in rec.boxes)
+            out_lbl.write_text(
+                (label_content + "\n") if label_content else "",
+                encoding="utf-8",
+            )
+
+    # Write authoritative classes.txt copy & canonical data.yaml
+    (resolved_prepared / "classes.txt").write_text(
+        "\n".join(registry.names) + "\n", encoding="utf-8"
+    )
+    data_yaml_path = resolved_prepared / "data.yaml"
+    data_yaml_obj = {
+        "path": ".",
+        "train": "images/train",
+        "val": "images/val",
+        "test": "images/test",
+        "nc": registry.num_classes,
+        "names": registry.as_yolo_names_dict(),
+    }
+    data_yaml_path.write_text(
+        yaml.safe_dump(data_yaml_obj, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+
+    calib_summary = export_hailo_calibration_set(
+        split_records=splits,
+        prepared_image_map=prepared_image_map,
+        output_dir=resolved_prepared,
+        registry=registry,
+        num_samples=pipeline_cfg.dataset.hailo_calib_samples,
+        target_imgsz=pipeline_cfg.export.imgsz,
+        seed=pipeline_cfg.project.seed,
+    )
+
+    return PrepareResult(
+        prepared_dir=resolved_prepared,
+        data_yaml_path=data_yaml_path,
+        qa_report_path=qa_report_path,
+        split_manifest_path=split_manifest_path,
+        dataset_sha256=dataset_sha256,
+        split_counts=split_counts,
+        qa_report=validated.qa_report,
+        calib_summary=calib_summary,
+    )

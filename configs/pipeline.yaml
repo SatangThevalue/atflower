@@ -1,0 +1,68 @@
+# =============================================================================
+# ATFlower — Unified Pipeline Configuration (Single Source of Truth)
+# All 3 YOLO versions (YOLOv8, YOLO11, YOLO26) MUST consume this exact config.
+# =============================================================================
+
+project:
+  name: "atflower"
+  experiment_id: "flower_count_v1"
+  seed: 42
+  strict_dataset_hash_match: true    # Rule: Reject training if dataset_sha256 mismatches across versions
+
+dataset:
+  classes_file: "./configs/classes.txt"   # AUTHORITATIVE 10-class file (IDs 0..9) — DO NOT OVERRIDE INLINE
+  input_dir: "./data/processed"           # Unpacked Label Studio multi-folder root (non-destructive source)
+  prepared_dir: "./data/prepared"         # Canonical train/val/test + data.yaml + hailo_calib + qa_report.json
+  dedup_policy: "keep_most_boxes"         # "keep_most_boxes" | "keep_first" | "group_split"
+  min_bbox_norm_size: 0.01                # Filter accidental micro-click boxes (< 1% of image width or height)
+  drop_empty_labels: false                # Keep valid background images (count=0) to reduce false positives
+  pre_resize_max_side: 1280               # Shrink 12MP phone photos to <=1280px (1.71GB -> ~150MB, 10x faster Colab I/O)
+  jpeg_quality: 92
+  split_ratios:
+    train: 0.70
+    val: 0.20
+    test: 0.10
+  hailo_calib_samples: 256                # Stratified across all 10 classes for Hailo INT8 quantization
+
+training:
+  imgsz: 640                              # Optimal static shape for Hailo-8/8L NPU (avg flower ~104x93px at 640)
+  epochs: 100
+  patience: 25
+  batch: -1                               # AutoBatch for Colab T4/L4/A100 (or set explicit integer e.g. 16)
+  workers: 4
+  optimizer: "auto"
+  lr0: 0.01
+  cos_lr: true
+  max_det: 300                            # Max observed flowers/image = 23; 300 gives huge headroom
+  save_period: 10                         # Sync periodic checkpoints back to Shared Google Drive
+  device: "auto"                          # "auto" (CUDA if available else CPU) | "0" | "cpu"
+  augment:
+    mosaic: 1.0
+    close_mosaic: 10
+    hsv_h: 0.015
+    hsv_s: 0.6
+    hsv_v: 0.4
+    fliplr: 0.5
+    flipud: 0.2
+    scale: 0.5
+
+evaluation:
+  conf_sweep: [0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.60, 0.70]
+  iou_threshold: 0.50
+  max_det: 300
+  tolerance_count: 1                      # Measure Within ±1 Flower Count Accuracy
+  pm_score_weights:
+    counting_mae: 0.45                    # Primary business KPI: accurate flower counting
+    map50_95: 0.35                        # Detection localization & 10-class precision
+    edge_efficiency: 0.20                 # Model size / latency suitability for RPi 5 AI HAT+
+
+export:
+  target_hw_arch: "hailo8"                # "hailo8" (AI HAT+ 26 TOPS) | "hailo8l" (13 TOPS) | "hailo10h"
+  onnx_opset: 12
+  imgsz: 640
+  simplify: true
+  dynamic: false                          # Mandatory for Hailo DFC (static input tensor shape)
+  compile_hef: true                       # Compile .hef automatically if Hailo DFC or .whl is available
+  hailo_dfc_venv: "/content/hailo_dfc_venv"
+  hailo_int8_conf_offset: -0.05           # Recommended runtime conf offset on Hailo INT8 NPU
+  parity_sample_images: 5                 # Number of test images used for PyTorch vs ONNX parity check

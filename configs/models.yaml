@@ -1,0 +1,70 @@
+# =============================================================================
+# ATFlower — 3-Version YOLO Model Registry (YOLOv8, YOLO11, YOLO26)
+# All 3 tracks run on the EXACT same pipeline, dataset_sha256, and classes.txt.
+# Change scale (n / s / m) by updating `weights` below.
+# =============================================================================
+
+models:
+  - key: "yolov8"
+    display_name: "YOLOv8s (Baseline)"
+    family: "yolov8"
+    weights: "yolov8s.pt"
+    architecture: "anchor_free_nms"
+    enabled: true
+    train_overrides: {}
+    onnx_export:
+      opset: 12
+      dynamic: false
+      simplify: true
+      nms: false
+    hailo_export:
+      backend: "ultralytics_first"        # Try `model.export(format='hailo')`, fallback to DFC ClientRunner
+      optimization_level: 2
+      compression_level: 0
+      alls_extra_lines:
+        - "normalization1 = normalization([0.0, 0.0, 0.0], [255.0, 255.0, 255.0])"
+      int8_conf_offset: -0.05
+      notes: "Mature Hailo DFC support; standard anchor-free head with host/on-chip NMS."
+
+  - key: "yolo11"
+    display_name: "YOLO11s (Balanced)"
+    family: "yolo11"
+    weights: "yolo11s.pt"
+    architecture: "c3k2_c2psa_nms"
+    enabled: true
+    train_overrides: {}
+    onnx_export:
+      opset: 12
+      dynamic: false
+      simplify: true
+      nms: false
+    hailo_export:
+      backend: "ultralytics_first"
+      optimization_level: 2
+      compression_level: 0
+      alls_extra_lines:
+        - "normalization1 = normalization([0.0, 0.0, 0.0], [255.0, 255.0, 255.0])"
+      int8_conf_offset: -0.05
+      notes: "C3k2 + C2PSA backbone improves small/occluded flower recall on Hailo-8."
+
+  - key: "yolo26"
+    display_name: "YOLO26s (NMS-Free Edge)"
+    family: "yolo26"
+    weights: "yolo26s.pt"
+    architecture: "end2end_nms_free"
+    enabled: true
+    train_overrides: {}
+    onnx_export:
+      opset: 12
+      dynamic: false
+      simplify: true
+      nms: false                          # Preserves native one-to-one NMS-free head (no DFL)
+    hailo_export:
+      backend: "ultralytics_first"
+      optimization_level: 2
+      compression_level: 0
+      alls_extra_lines:
+        - "normalization1 = normalization([0.0, 0.0, 0.0], [255.0, 255.0, 255.0])"
+        - "quantization_param({*matmul*}, precision_mode=a8_w8)"
+      int8_conf_offset: -0.05
+      notes: "Native end-to-end NMS-free architecture (no DFL); forces a8_w8 on attention matmuls for Hailo compatibility."

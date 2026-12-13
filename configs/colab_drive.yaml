@@ -1,0 +1,18 @@
+# =============================================================================
+# ATFlower — Shared Google Drive Workspace Layout (by Folder ID / Gmail Share)
+# =============================================================================
+
+drive:
+  mount_point: "/content/drive"
+  shortcut_name: "atflower_shared_workspace"
+  auto_create_shortcut: true
+  local_staging_dir: "/content/atflower_work"   # Fast local SSD on Colab for 10x faster training I/O
+
+  # Standard subfolder layout inside the shared Google Drive Folder ID
+  folders:
+    raw_processed: "01_raw_processed"           # Put unpacked 10 Label Studio folders (1_ marigold_good .. 10_ pansy_bad) here
+    prepared_dataset: "02_prepared_dataset"     # Auto-generated train/val/test + data.yaml + hailo_calib + qa_report.json
+    runs: "03_runs"                             # Per-experiment, per-version YOLO training runs (best.pt, last.pt, results.csv)
+    exports: "04_exports"                       # Per-version .onnx + .hef + metadata.yaml + deployment_manifest.json
+    reports: "05_reports"                       # Benchmark scoreboard, counting metrics CSV, and charts
+    hailo_wheels: "99_tools/hailo_wheels"       # Place hailo_dataflow_compiler-*.whl here once for the entire team
