@@ -30,6 +30,7 @@ from atflower.export.hef_exporter import compile_model_to_hef
 from atflower.export.onnx_exporter import export_model_to_onnx
 from atflower.logging_utils import get_logger
 from atflower.naming import build_artifact_names, record_team_ledger
+from atflower.training.drive_sync import stage_dataset_to_local_ssd, sync_directory
 
 logger = get_logger(__name__)
 
@@ -131,6 +132,7 @@ def export_all_versions(
     exports_root: Path | None = None,
     reports_root: Path | None = None,
     wheels_dir: Path | None = None,
+    local_staging_dir: Path | None = None,
     base_dir: Path | None = None,
 ) -> dict[str, Any]:
     """
@@ -139,6 +141,8 @@ def export_all_versions(
     """
     root = base_dir or Path.cwd()
     resolved_prepared = prepared_dir or resolve_project_path(pipeline_cfg.dataset.prepared_dir, root)
+    if local_staging_dir is not None:
+        resolved_prepared = stage_dataset_to_local_ssd(resolved_prepared, local_staging_dir)
     resolved_classes = resolve_project_path(pipeline_cfg.dataset.classes_file, root)
     registry = load_class_registry(resolved_classes)
 
@@ -166,8 +170,14 @@ def export_all_versions(
             logger.warning("Skipping '%s' — missing trained weights at %s", spec.key, best_pt)
             continue
 
-        model_out_dir = exp_exports_dir / spec.key
+        model_out_dir = (
+            (local_staging_dir / "exports" / exp_id / spec.key)
+            if local_staging_dir is not None
+            else (exp_exports_dir / spec.key)
+        )
+        persistent_model_out_dir = exp_exports_dir / spec.key
         model_out_dir.mkdir(parents=True, exist_ok=True)
+        persistent_model_out_dir.mkdir(parents=True, exist_ok=True)
         artifact_names = build_artifact_names(
             project_name=pipeline_cfg.project.name,
             weights_filename=spec.weights,
@@ -222,21 +232,30 @@ def export_all_versions(
             hailo_int8_conf=hailo_conf,
         )
 
+        # Sync final clean artifacts from Local SSD back to Shared Drive 04_exports/
+        if model_out_dir.resolve() != persistent_model_out_dir.resolve():
+            sync_directory(model_out_dir, persistent_model_out_dir)
+
+        final_onnx = persistent_model_out_dir / onnx_res.onnx_path.name
+        final_hef = (persistent_model_out_dir / hef_res.hef_path.name) if hef_res.hef_path else None
+        final_alls = persistent_model_out_dir / hef_res.alls_path.name
+        final_meta = persistent_model_out_dir / meta_path.name
+
         exported_entries.append(
             {
                 "model_key": spec.key,
                 "display_name": spec.display_name,
                 "architecture": spec.architecture,
                 "weights_pt": str(best_pt),
-                "onnx_path": str(onnx_res.onnx_path),
+                "onnx_path": str(final_onnx),
                 "onnx_size_mb": onnx_res.size_mb,
                 "onnx_input_shape": onnx_res.input_shape,
                 "onnx_output_shapes": onnx_res.output_shapes,
                 "hef_status": hef_res.status,
-                "hef_path": str(hef_res.hef_path) if hef_res.hef_path else None,
+                "hef_path": str(final_hef) if final_hef else None,
                 "hef_message": hef_res.message,
-                "alls_path": str(hef_res.alls_path),
-                "metadata_yaml": str(meta_path),
+                "alls_path": str(final_alls),
+                "metadata_yaml": str(final_meta),
                 "best_count_conf": best_conf,
                 "recommended_hailo_int8_conf": hailo_conf,
                 "notes": spec.hailo_export.notes,

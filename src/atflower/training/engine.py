@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gc
 import json
+import os
 import shutil
 import time
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ from atflower.training.drive_sync import (
     read_run_state,
     stage_dataset_to_local_ssd,
     sync_directory,
+    sync_essential_checkpoints,
     write_run_state,
 )
 
@@ -96,6 +98,50 @@ def _clear_gpu_memory() -> None:
         pass
 
 
+def _resolve_smart_batch(batch_cfg: int) -> int:
+    """Resolve `batch=0` into a VRAM-aware optimal batch size (skipping slow AutoBatch probe)."""
+    if batch_cfg != 0:
+        return batch_cfg
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+            if vram_gb >= 35:
+                return 64
+            if vram_gb >= 20:
+                return 32
+            return 16  # Optimal for Colab T4 15-16 GB
+    except Exception:
+        pass
+    return 8
+
+
+def _resolve_smart_cache(cache_cfg: str) -> str | bool:
+    """Use fast RAM caching when >= 6 GB free memory is available; otherwise disk cache."""
+    if cache_cfg == "none":
+        return False
+    if cache_cfg in ("ram", "disk"):
+        return cache_cfg
+    try:
+        meminfo = Path("/proc/meminfo").read_text(encoding="utf-8")
+        for line in meminfo.splitlines():
+            if line.startswith("MemAvailable:"):
+                avail_gb = int(line.split()[1]) / (1024 * 1024)
+                return "ram" if avail_gb >= 6.0 else "disk"
+    except Exception:
+        pass
+    return "disk"
+
+
+def _resolve_smart_workers(workers_cfg: int) -> int:
+    """Clamp DataLoader workers to host CPU count so Colab 2-vCPU doesn't thrash."""
+    if workers_cfg <= 0:
+        return 0
+    cpu_n = os.cpu_count() or 2
+    return min(workers_cfg, max(2, cpu_n))
+
+
 def build_train_kwargs(
     pipeline_cfg: PipelineConfig,
     model_spec: ModelSpec,
@@ -107,22 +153,29 @@ def build_train_kwargs(
     """Assemble identical Ultralytics training arguments for fair 3-version comparison."""
     t = pipeline_cfg.training
     preset_name, aug = t.resolved_augment(auto_recommended_preset=auto_recommended_preset)
+    eff_batch = _resolve_smart_batch(t.batch)
+    eff_cache = _resolve_smart_cache(t.cache)
+    eff_workers = _resolve_smart_workers(t.workers)
     logger.info(
-        "Resolved online augmentation preset for '%s': '%s' (degrees=%.1f, hsv_h=%.3f, hsv_s=%.2f, mixup=%.2f)",
+        "Resolved train settings for '%s': preset='%s', batch=%s, cache=%s, workers=%d, amp=%s (hsv_h=%.3f, hsv_s=%.2f)",
         model_spec.key,
         preset_name,
-        aug.degrees,
+        eff_batch,
+        eff_cache,
+        eff_workers,
+        t.amp,
         aug.hsv_h,
         aug.hsv_s,
-        aug.mixup,
     )
     kwargs: dict[str, Any] = {
         "data": str(data_yaml),
         "imgsz": t.imgsz,
         "epochs": t.epochs,
         "patience": t.patience,
-        "batch": t.batch,
-        "workers": t.workers,
+        "batch": eff_batch,
+        "workers": eff_workers,
+        "cache": eff_cache,
+        "amp": t.amp,
         "optimizer": t.optimizer,
         "lr0": t.lr0,
         "cos_lr": t.cos_lr,
@@ -313,14 +366,14 @@ def train_all_versions(
             model.train(resume=True)
         else:
             model = YOLO(spec.weights)
-            # Attach periodic Drive checkpoint sync callback if staging on Colab local SSD
+            # Attach lightweight periodic Drive checkpoint sync callback (best.pt + last.pt + results.csv only!)
             if local_model_dir.resolve() != persistent_model_dir.resolve():
-                save_period = max(1, pipeline_cfg.training.save_period)
+                sync_every = max(1, pipeline_cfg.training.sync_every_n_epochs)
 
-                def _on_fit_epoch_end(trainer: Any, _src=local_model_dir, _dst=persistent_model_dir, _sp=save_period) -> None:
+                def _on_fit_epoch_end(trainer: Any, _src=local_model_dir, _dst=persistent_model_dir, _se=sync_every) -> None:
                     epoch_num = getattr(trainer, "epoch", 0) + 1
-                    if epoch_num % _sp == 0:
-                        sync_directory(_src, _dst)
+                    if epoch_num % _se == 0:
+                        sync_essential_checkpoints(_src, _dst)
 
                 model.add_callback("on_fit_epoch_end", _on_fit_epoch_end)
 

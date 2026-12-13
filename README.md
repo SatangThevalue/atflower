@@ -30,8 +30,8 @@ flowchart LR
 | หมวดงาน | เทคนิคที่ออกแบบและบังคับใช้ในโปรเจค |
 |---|---|
 | **1. Strict 10-Class Schema** | ยึดลำดับ Class ID `0..9` จาก [configs/classes.txt](configs/classes.txt) เพียงไฟล์เดียว พร้อม Remap โฟลเดอร์ `1_ marigold_good` (`0 -> 1`) อัตโนมัติแบบไม่แก้ไขไฟล์ดิบ |
-| **2. Automated QA Cleansing** | ตัดภาพซ้ำ MD5 (`keep_most_boxes` จัดการ 40 คู่ใน `4_ dianthus_bad`), กรองกรอบคลิกพลาด (`< 0.01`), และ Pre-resize ภาพ 12MP (`1.71 GB -> ~150 MB`) เพื่อความเร็วบน Colab |
-| **3. Auto-Adaptive 2-Layer Augmentation** | คำนวณค่าให้อัตโนมัติ (`mode="auto"`): Layer 2 เติมคลาสเล็กใน `train` ด้วยสมมาตร **$D_4$ (90°/180°/270° + Flip)** แบบ Lossless BBox + แสงปลอดภัย (ไม่แตะ `val`/`test`); Layer 1 ล็อก `hsv_h <= 0.008`, `hsv_s <= 0.30` รักษาสี `good` vs `bad` |
+| **2. Fast Local-SSD & QA Cleansing** | สแกน/ย่อภาพ/Augment แบบขนาน 8 เธรดบน Local NVMe SSD + แพ็กเก็บลง Shared Drive เป็นไฟล์เดียว `atflower_prepared_bundle.tar` (เร็วขึ้น 15–30× บน Colab!) พร้อมตัดภาพซ้ำ 40 คู่และกรองกรอบจิ๋ว |
+| **3. Auto-Adaptive 2-Layer Augmentation** | คำนวณค่าให้อัตโนมัติ (`mode="auto"`): Layer 2 เติมคลาสเล็กใน `train` ด้วยสมมาตร **$D_4$ (90°/180°/270° + Flip)** แบบ Lossless BBox + แสงปลอดภัย (ไม่แตะ `val`/`test`); Layer 1 ล็อก `hsv_h <= 0.008`, `hsv_s <= 0.30` + `cache="auto"` (RAM) & FP16 AMP |
 | **4. Pre-Training Visual Health Gate** | ก่อนเริ่มเทรนบน Colab แสดง **8-Point Health Scorecard**, ตารางรายคลาส Before/After, และ **กราฟวิเคราะห์ความละเอียดสูง 4 ชุด** (Class Balance, Anomaly Funnel/Density/640px Scatter/Heatmap, Good vs Bad Balance, และ `augment_preview_grid.png`) |
 | **5. Multi-User Auto-Naming & Ledger** | ตั้งชื่อ `EXPERIMENT_ID` (`exp_<timestamp>_<scale>_<hw>_<user>_<hash6>`), ไฟล์น้ำหนัก `.pt`, `.onnx`, `.hef`, และรายงานอัตโนมัติ พร้อมบันทึกทะเบียนกลาง `03_runs/_TEAM_EXPERIMENTS_LEDGER.csv` ป้องกันทีมเขียนทับกัน |
 | **6. Per-Version `.onnx` & `.hef`** | ส่งออก static `.onnx` (`640×640`, `opset=12`, `dynamic=False`) + ORT Parity Check และคอมไพล์ `.hef` แยกครบทั้ง `YOLOv8`, `YOLO11`, `YOLO26` (พร้อมกฎ `a8_w8` สำหรับ `YOLO26` และ INT8 conf offset `-0.05`) |

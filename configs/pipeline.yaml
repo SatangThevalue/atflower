@@ -23,6 +23,7 @@ dataset:
   drop_empty_labels: false                # Keep valid background images (count=0) to reduce false positives
   pre_resize_max_side: 1280               # Shrink 12MP phone photos to <=1280px (1.71GB -> ~150MB, 10x faster Colab I/O)
   jpeg_quality: 92
+  io_workers: 8                           # Parallel threads for fast Drive ingestion, pre-resize & augmentation
   split_ratios:
     train: 0.70
     val: 0.20
@@ -43,13 +44,16 @@ training:
   imgsz: 640                              # Optimal static shape for Hailo-8/8L NPU (avg flower ~104x93px at 640)
   epochs: 120                             # Extra epochs for strong augmentation convergence
   patience: 30
-  batch: -1                               # AutoBatch for Colab T4/L4/A100 (or set explicit integer e.g. 16)
-  workers: 4
+  batch: 0                                # 0 = Smart GPU-VRAM auto (T4=16, L4=32, A100=64) | -1 = Ultralytics AutoBatch | explicit int
+  workers: 4                              # Auto-clamped to host CPU count on Colab (prevents DataLoader thrashing)
+  cache: "auto"                           # "auto" (RAM if >=6GB free else disk) | "ram" | "disk" | "none"
+  amp: true                               # FP16 Mixed Precision for 1.8x faster GPU training
   optimizer: "auto"
   lr0: 0.01
   cos_lr: true
   max_det: 300                            # Max observed flowers/image = 23; 300 gives huge headroom
-  save_period: 10                         # Sync periodic checkpoints back to Shared Google Drive
+  save_period: -1                         # -1 = Keep only best.pt + last.pt (saves >1GB Drive quota!)
+  sync_every_n_epochs: 10                 # Lightweight sync of best.pt + last.pt + results.csv to Drive every N epochs
   device: "auto"                          # "auto" (CUDA if available else CPU) | "0" | "cpu"
   augment_preset: "auto"                  # "auto" | "flower_strong_safe" | "flower_balanced" | "minimal" | "custom"
   augment:

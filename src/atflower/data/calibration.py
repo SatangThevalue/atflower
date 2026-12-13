@@ -6,6 +6,7 @@ import json
 import random
 import shutil
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ def export_hailo_calibration_set(
     num_samples: int = 256,
     target_imgsz: int = 640,
     seed: int = 42,
+    io_workers: int = 8,
 ) -> dict[str, Any]:
     """
     Select up to `num_samples` representative images stratified evenly across all 10 classes
@@ -68,29 +70,31 @@ def export_hailo_calibration_set(
     class_dist: dict[str, int] = defaultdict(int)
     manifest_entries: list[dict[str, Any]] = []
 
-    for rec in selected:
+    def _write_calib_image(rec: SampleRecord) -> dict[str, Any]:
         src_img = prepared_image_map.get(rec.unique_output_stem, rec.image_path)
         dst_img = calib_dir / f"{rec.unique_output_stem}.jpg"
         with Image.open(src_img) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
             im_resized = _letterbox_rgb(im, target_imgsz)
-            im_resized.save(dst_img, format="JPEG", quality=95)
-
+            im_resized.save(dst_img, format="JPEG", quality=92)
         cname = (
             registry.id_to_name(rec.primary_class_id)
             if 0 <= rec.primary_class_id < registry.num_classes
             else "background"
         )
-        class_dist[cname] += 1
-        manifest_entries.append(
-            {
-                "file": dst_img.name,
-                "source_folder": rec.source_folder,
-                "primary_class_id": rec.primary_class_id,
-                "primary_class_name": cname,
-                "box_count": rec.box_count,
-            }
-        )
+        return {
+            "file": dst_img.name,
+            "source_folder": rec.source_folder,
+            "primary_class_id": rec.primary_class_id,
+            "primary_class_name": cname,
+            "box_count": rec.box_count,
+        }
+
+    with ThreadPoolExecutor(max_workers=max(1, int(io_workers))) as pool:
+        manifest_entries = list(pool.map(_write_calib_image, selected))
+
+    for entry in manifest_entries:
+        class_dist[entry["primary_class_name"]] += 1
 
     manifest = {
         "calib_dir": str(calib_dir),

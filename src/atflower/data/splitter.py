@@ -13,6 +13,7 @@ import json
 import random
 import shutil
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -154,7 +155,7 @@ def _save_prepared_image(
     max_side: int | None,
     jpeg_quality: int,
 ) -> tuple[int, int]:
-    """Save EXIF-corrected image (optionally pre-resized to `max_side`) as clean JPEG."""
+    """Save EXIF-corrected image (fast BILINEAR pre-resize, no slow optimize=True) as clean JPEG."""
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     with Image.open(src_path) as im:
         im = ImageOps.exif_transpose(im).convert("RGB")
@@ -163,9 +164,9 @@ def _save_prepared_image(
             scale = max_side / float(max(w, h))
             new_w = max(1, int(round(w * scale)))
             new_h = max(1, int(round(h * scale)))
-            im = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
+            im = im.resize((new_w, new_h), Image.Resampling.BILINEAR)
             w, h = new_w, new_h
-        im.save(dst_path, format="JPEG", quality=jpeg_quality, optimize=True)
+        im.save(dst_path, format="JPEG", quality=jpeg_quality)
     return w, h
 
 
@@ -189,11 +190,13 @@ def prepare_dataset(
     resolved_input = input_dir or resolve_project_path(pipeline_cfg.dataset.input_dir, base_dir)
     resolved_prepared = prepared_dir or resolve_project_path(pipeline_cfg.dataset.prepared_dir, base_dir)
 
+    io_workers = max(1, int(pipeline_cfg.dataset.io_workers))
     registry = load_class_registry(resolved_classes)
     raw_records, ingestion_stats = ingest_label_studio_exports(
         input_dir=resolved_input,
         registry=registry,
         min_bbox_norm_size=pipeline_cfg.dataset.min_bbox_norm_size,
+        io_workers=io_workers,
     )
     validated = validate_and_clean_records(
         records=raw_records,
@@ -244,6 +247,7 @@ def prepare_dataset(
                 shutil.rmtree(sub_path)
 
         prepared_image_map: dict[str, Path] = {}
+        save_tasks: list[tuple[SampleRecord, Path, Path]] = []
         for split_name in ("train", "val", "test"):
             img_dir = resolved_prepared / "images" / split_name
             lbl_dir = resolved_prepared / "labels" / split_name
@@ -253,18 +257,34 @@ def prepare_dataset(
             for rec in splits[split_name]:
                 out_img = img_dir / f"{rec.unique_output_stem}.jpg"
                 out_lbl = lbl_dir / f"{rec.unique_output_stem}.txt"
-                _save_prepared_image(
-                    src_path=rec.image_path,
-                    dst_path=out_img,
-                    max_side=pipeline_cfg.dataset.pre_resize_max_side,
-                    jpeg_quality=pipeline_cfg.dataset.jpeg_quality,
-                )
                 prepared_image_map[rec.unique_output_stem] = out_img
-                label_content = "\n".join(b.to_yolo_line() for b in rec.boxes)
-                out_lbl.write_text(
-                    (label_content + "\n") if label_content else "",
-                    encoding="utf-8",
-                )
+                save_tasks.append((rec, out_img, out_lbl))
+
+        logger.info(
+            "[Prepare] Pre-resizing & writing %d images + labels (io_workers=%d, max_side=%s)...",
+            len(save_tasks),
+            io_workers,
+            pipeline_cfg.dataset.pre_resize_max_side,
+        )
+
+        def _write_one(task: tuple[SampleRecord, Path, Path]) -> None:
+            rec, out_img, out_lbl = task
+            _save_prepared_image(
+                src_path=rec.image_path,
+                dst_path=out_img,
+                max_side=pipeline_cfg.dataset.pre_resize_max_side,
+                jpeg_quality=pipeline_cfg.dataset.jpeg_quality,
+            )
+            label_content = "\n".join(b.to_yolo_line() for b in rec.boxes)
+            out_lbl.write_text((label_content + "\n") if label_content else "", encoding="utf-8")
+
+        with ThreadPoolExecutor(max_workers=io_workers) as pool:
+            completed = 0
+            step = max(1, len(save_tasks) // 5)
+            for _ in pool.map(_write_one, save_tasks):
+                completed += 1
+                if completed % step == 0 or completed == len(save_tasks):
+                    logger.info("[Prepare] Progress: %d/%d images written", completed, len(save_tasks))
 
         # Layer 2: Train-Only Offline Class-Balanced Augmentation (strictly post-split!)
         if auto_decision.offline_enabled and auto_decision.target_min_per_class > 0:
@@ -278,6 +298,7 @@ def prepare_dataset(
                 cfg=pipeline_cfg.dataset.offline_augment,
                 jpeg_quality=pipeline_cfg.dataset.jpeg_quality,
                 seed=pipeline_cfg.project.seed,
+                io_workers=io_workers,
             )
 
         # Write authoritative classes.txt copy & canonical data.yaml
@@ -306,6 +327,7 @@ def prepare_dataset(
             num_samples=pipeline_cfg.dataset.hailo_calib_samples,
             target_imgsz=pipeline_cfg.export.imgsz,
             seed=pipeline_cfg.project.seed,
+            io_workers=io_workers,
         )
 
     dataset_sha256 = _compute_dataset_sha256(

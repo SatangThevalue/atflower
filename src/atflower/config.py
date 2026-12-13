@@ -144,6 +144,7 @@ class DatasetConfig(BaseModel):
     drop_empty_labels: bool = False
     pre_resize_max_side: int | None = Field(default=1280, ge=320)
     jpeg_quality: int = Field(default=92, ge=50, le=100)
+    io_workers: int = Field(default=8, ge=1, le=32)
     split_ratios: SplitRatios = Field(default_factory=SplitRatios)
     hailo_calib_samples: int = Field(default=256, ge=16)
     offline_augment: OfflineAugmentConfig = Field(default_factory=OfflineAugmentConfig)
@@ -222,13 +223,16 @@ class TrainingConfig(BaseModel):
     imgsz: int = Field(default=640, ge=320)
     epochs: int = Field(default=120, ge=1)
     patience: int = Field(default=30, ge=0)
-    batch: int = -1
+    batch: int = 0
     workers: int = Field(default=4, ge=0)
+    cache: Literal["auto", "ram", "disk", "none"] = "auto"
+    amp: bool = True
     optimizer: str = "auto"
     lr0: float = Field(default=0.01, gt=0)
     cos_lr: bool = True
     max_det: int = Field(default=300, ge=1)
-    save_period: int = Field(default=10, ge=0)
+    save_period: int = Field(default=-1, ge=-1)
+    sync_every_n_epochs: int = Field(default=10, ge=1)
     device: str = "auto"
     augment_preset: Literal["auto", "flower_strong_safe", "flower_balanced", "minimal", "custom"] = "auto"
     augment: AugmentConfig = Field(default_factory=AugmentConfig)

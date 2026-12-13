@@ -13,8 +13,10 @@ own `classes.txt` into the authoritative Master Class IDs (0..9) from `configs/c
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -146,14 +148,128 @@ def _build_local_to_master_map(
     return mapping, remap_events
 
 
+def _inspect_single_sample(
+    folder_name: str,
+    img_path: Path,
+    lbl_path: Path | None,
+    local_to_master: dict[int, int],
+    num_local_classes: int,
+    min_bbox_norm_size: float,
+) -> tuple[SampleRecord | None, dict[str, str] | None, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read image bytes ONCE (half Drive I/O), compute MD5 + EXIF dims in memory, parse labels."""
+    try:
+        raw_bytes = img_path.read_bytes()
+        md5 = hashlib.md5(raw_bytes).hexdigest()
+        with Image.open(io.BytesIO(raw_bytes)) as im:
+            width, height = im.size
+            orientation = im.getexif().get(274, 1)
+            if orientation in (5, 6, 7, 8):
+                width, height = height, width
+    except Exception as exc:
+        return None, {"file": f"{folder_name}/{img_path.name}", "error": str(exc)}, [], []
+
+    boxes: list[BBoxAnnotation] = []
+    micro_filtered: list[dict[str, Any]] = []
+    invalid_filtered: list[dict[str, Any]] = []
+
+    if lbl_path is not None and lbl_path.exists():
+        text = lbl_path.read_text(encoding="utf-8-sig").strip()
+        if text:
+            for line_no, raw_line in enumerate(text.splitlines(), start=1):
+                parts = raw_line.strip().split()
+                if len(parts) < 5:
+                    invalid_filtered.append(
+                        {
+                            "file": f"{folder_name}/labels/{lbl_path.name}",
+                            "line": line_no,
+                            "reason": "fewer_than_5_tokens",
+                            "raw": raw_line.strip(),
+                        }
+                    )
+                    continue
+                try:
+                    local_cid = int(float(parts[0]))
+                    xc, yc, w, h = (
+                        float(parts[1]),
+                        float(parts[2]),
+                        float(parts[3]),
+                        float(parts[4]),
+                    )
+                except ValueError:
+                    invalid_filtered.append(
+                        {
+                            "file": f"{folder_name}/labels/{lbl_path.name}",
+                            "line": line_no,
+                            "reason": "non_numeric_values",
+                            "raw": raw_line.strip(),
+                        }
+                    )
+                    continue
+
+                if local_cid not in local_to_master:
+                    raise ValueError(
+                        f"Class ID {local_cid} at {folder_name}/labels/{lbl_path.name}:{line_no} "
+                        f"is out of range for local classes.txt ({num_local_classes} classes)."
+                    )
+
+                xc = min(max(xc, 0.0), 1.0)
+                yc = min(max(yc, 0.0), 1.0)
+                w = min(w, 1.0)
+                h = min(h, 1.0)
+
+                if w <= 0.0 or h <= 0.0:
+                    invalid_filtered.append(
+                        {
+                            "file": f"{folder_name}/labels/{lbl_path.name}",
+                            "line": line_no,
+                            "reason": "non_positive_dimension",
+                            "w": w,
+                            "h": h,
+                        }
+                    )
+                    continue
+
+                if min_bbox_norm_size > 0 and (w < min_bbox_norm_size or h < min_bbox_norm_size):
+                    micro_filtered.append(
+                        {
+                            "file": f"{folder_name}/labels/{lbl_path.name}",
+                            "line": line_no,
+                            "w": round(w, 6),
+                            "h": round(h, 6),
+                        }
+                    )
+                    continue
+
+                boxes.append(BBoxAnnotation(class_id=local_to_master[local_cid], xc=xc, yc=yc, w=w, h=h))
+
+    rec = SampleRecord(
+        source_folder=folder_name,
+        image_path=img_path,
+        label_path=lbl_path,
+        md5=md5,
+        width=width,
+        height=height,
+        boxes=boxes,
+        dropped_micro_boxes=len(micro_filtered),
+        dropped_invalid_boxes=len(invalid_filtered),
+    )
+    return rec, None, micro_filtered, invalid_filtered
+
+
 def ingest_label_studio_exports(
     input_dir: Path,
     registry: ClassRegistry,
     min_bbox_norm_size: float = 0.01,
+    io_workers: int = 8,
 ) -> tuple[list[SampleRecord], IngestionStats]:
-    """Scan all Label Studio folders, strictly remap class IDs to `registry`, and validate boxes."""
+    """Scan all Label Studio folders in parallel, strictly remap class IDs, and validate boxes."""
     folders = discover_label_studio_folders(input_dir)
-    logger.info("Discovered %d Label Studio folder(s) under %s", len(folders), input_dir)
+    logger.info(
+        "Discovered %d Label Studio folder(s) under %s (io_workers=%d)",
+        len(folders),
+        input_dir,
+        io_workers,
+    )
     records: list[SampleRecord] = []
     corrupt_images: list[dict[str, str]] = []
     missing_label_files: list[str] = []
@@ -163,143 +279,73 @@ def ingest_label_studio_exports(
     invalid_boxes_filtered: list[dict[str, Any]] = []
     total_scanned = 0
 
-    for folder in folders:
-        local_classes = _read_local_classes(folder)
-        local_to_master, folder_remaps = _build_local_to_master_map(
-            folder, local_classes, registry
-        )
-        if folder_remaps:
-            remapped_events[folder.name] = folder_remaps
-            logger.info("Class remap applied for '%s': %s", folder.name, folder_remaps)
-        else:
-            logger.debug("Folder '%s' class IDs match authoritative classes.txt directly", folder.name)
+    max_workers = max(1, int(io_workers))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        for f_idx, folder in enumerate(folders, start=1):
+            local_classes = _read_local_classes(folder)
+            local_to_master, folder_remaps = _build_local_to_master_map(
+                folder, local_classes, registry
+            )
+            if folder_remaps:
+                remapped_events[folder.name] = folder_remaps
+                logger.info("Class remap applied for '%s': %s", folder.name, folder_remaps)
+            else:
+                logger.debug("Folder '%s' class IDs match authoritative classes.txt directly", folder.name)
 
-        images_dir = folder / "images"
-        labels_dir = folder / "labels"
+            images_dir = folder / "images"
+            labels_dir = folder / "labels"
 
-        image_files = sorted(
-            [p for p in images_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS],
-            key=lambda p: p.name,
-        )
-        label_files = (
-            sorted([p for p in labels_dir.iterdir() if p.is_file() and p.suffix.lower() == ".txt"])
-            if labels_dir.is_dir()
-            else []
-        )
-
-        image_by_stem = {p.stem: p for p in image_files}
-        label_by_stem = {p.stem: p for p in label_files}
-
-        for orphan in sorted(set(label_by_stem) - set(image_by_stem)):
-            orphan_label_files.append(f"{folder.name}/labels/{orphan}.txt")
-
-        for img_path in image_files:
-            total_scanned += 1
-            try:
-                raw_bytes = img_path.read_bytes()
-                md5 = hashlib.md5(raw_bytes).hexdigest()
-                with Image.open(img_path) as im:
-                    width, height = im.size
-                    orientation = im.getexif().get(274, 1)
-                    if orientation in (5, 6, 7, 8):
-                        width, height = height, width
-            except Exception as exc:
-                corrupt_images.append({"file": f"{folder.name}/{img_path.name}", "error": str(exc)})
-                continue
-
-            lbl_path = label_by_stem.get(img_path.stem)
-            if lbl_path is None:
-                missing_label_files.append(f"{folder.name}/images/{img_path.name}")
-
-            boxes: list[BBoxAnnotation] = []
-            dropped_micro = 0
-            dropped_invalid = 0
-
-            if lbl_path is not None and lbl_path.exists():
-                text = lbl_path.read_text(encoding="utf-8-sig").strip()
-                if text:
-                    for line_no, raw_line in enumerate(text.splitlines(), start=1):
-                        parts = raw_line.strip().split()
-                        if len(parts) < 5:
-                            dropped_invalid += 1
-                            invalid_boxes_filtered.append(
-                                {
-                                    "file": f"{folder.name}/labels/{lbl_path.name}",
-                                    "line": line_no,
-                                    "reason": "fewer_than_5_tokens",
-                                    "raw": raw_line.strip(),
-                                }
-                            )
-                            continue
-                        try:
-                            local_cid = int(float(parts[0]))
-                            xc, yc, w, h = (float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4]))
-                        except ValueError:
-                            dropped_invalid += 1
-                            invalid_boxes_filtered.append(
-                                {
-                                    "file": f"{folder.name}/labels/{lbl_path.name}",
-                                    "line": line_no,
-                                    "reason": "non_numeric_values",
-                                    "raw": raw_line.strip(),
-                                }
-                            )
-                            continue
-
-                        if local_cid not in local_to_master:
-                            raise ValueError(
-                                f"Class ID {local_cid} at {folder.name}/labels/{lbl_path.name}:{line_no} "
-                                f"is out of range for local classes.txt ({len(local_classes)} classes)."
-                            )
-
-                        # Clamp tiny float precision artifacts near [0, 1]
-                        xc = min(max(xc, 0.0), 1.0)
-                        yc = min(max(yc, 0.0), 1.0)
-                        w = min(w, 1.0)
-                        h = min(h, 1.0)
-
-                        if w <= 0.0 or h <= 0.0:
-                            dropped_invalid += 1
-                            invalid_boxes_filtered.append(
-                                {
-                                    "file": f"{folder.name}/labels/{lbl_path.name}",
-                                    "line": line_no,
-                                    "reason": "non_positive_dimension",
-                                    "w": w,
-                                    "h": h,
-                                }
-                            )
-                            continue
-
-                        if min_bbox_norm_size > 0 and (w < min_bbox_norm_size or h < min_bbox_norm_size):
-                            dropped_micro += 1
-                            micro_boxes_filtered.append(
-                                {
-                                    "file": f"{folder.name}/labels/{lbl_path.name}",
-                                    "line": line_no,
-                                    "w": round(w, 6),
-                                    "h": round(h, 6),
-                                }
-                            )
-                            continue
-
-                        master_cid = local_to_master[local_cid]
-                        boxes.append(BBoxAnnotation(class_id=master_cid, xc=xc, yc=yc, w=w, h=h))
-
-            records.append(
-                SampleRecord(
-                    source_folder=folder.name,
-                    image_path=img_path,
-                    label_path=lbl_path,
-                    md5=md5,
-                    width=width,
-                    height=height,
-                    boxes=boxes,
-                    dropped_micro_boxes=dropped_micro,
-                    dropped_invalid_boxes=dropped_invalid,
-                )
+            image_files = sorted(
+                [p for p in images_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS],
+                key=lambda p: p.name,
+            )
+            label_files = (
+                sorted([p for p in labels_dir.iterdir() if p.is_file() and p.suffix.lower() == ".txt"])
+                if labels_dir.is_dir()
+                else []
             )
 
+            image_by_stem = {p.stem: p for p in image_files}
+            label_by_stem = {p.stem: p for p in label_files}
+
+            for orphan in sorted(set(label_by_stem) - set(image_by_stem)):
+                orphan_label_files.append(f"{folder.name}/labels/{orphan}.txt")
+
+            for img_path in image_files:
+                if img_path.stem not in label_by_stem:
+                    missing_label_files.append(f"{folder.name}/images/{img_path.name}")
+
+            total_scanned += len(image_files)
+            futures = [
+                pool.submit(
+                    _inspect_single_sample,
+                    folder.name,
+                    img_path,
+                    label_by_stem.get(img_path.stem),
+                    local_to_master,
+                    len(local_classes),
+                    min_bbox_norm_size,
+                )
+                for img_path in image_files
+            ]
+            for fut in futures:
+                rec, corrupt, micro_list, inv_list = fut.result()
+                if corrupt is not None:
+                    corrupt_images.append(corrupt)
+                if rec is not None:
+                    records.append(rec)
+                micro_boxes_filtered.extend(micro_list)
+                invalid_boxes_filtered.extend(inv_list)
+
+            logger.info(
+                "[Ingest %d/%d] '%s': scanned %d image(s)",
+                f_idx,
+                len(folders),
+                folder.name,
+                len(image_files),
+            )
+
+    records.sort(key=lambda r: (r.source_folder, r.image_path.name))
     stats = IngestionStats(
         source_folders=[f.name for f in folders],
         total_images_scanned=total_scanned,

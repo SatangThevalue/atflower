@@ -11,8 +11,8 @@
 
 ```text
 Shared Google Drive Folder (1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0)/
-├── 01_raw_processed/                  <-- อัปโหลด 10 โฟลเดอร์ Label Studio วางตรงนี้ (มีหรือไม่มีช่องว่างก็ได้)
-├── 02_prepared_dataset/               <-- Pipeline สร้างอัตโนมัติ (data.yaml + train ที่ปรับสมดุลแล้ว + hailo_calib/ + diagnostics/)
+├── 01_raw_processed/                  <-- อัปโหลด 10 โฟลเดอร์ Label Studio วางตรงนี้ (มีหรือไม่มีช่องว่าง/เครื่องหมาย `:` ก็ได้)
+├── 02_prepared_dataset/               <-- เก็บ `atflower_prepared_bundle.tar` (ไฟล์เดียวเร็ว 15-30x!) + `diagnostics/` + manifests
 ├── 03_runs/
 │   ├── _TEAM_EXPERIMENTS_LEDGER.csv   <-- ทะเบียนกลางบันทึกอัตโนมัติว่าใครรันรอบไหน เมื่อไหร่ โมเดลไหนชนะ
 │   └── exp_<timestamp>_<scale>_<hw>_<user>_<hash6>/

@@ -16,6 +16,7 @@ from atflower.config import (
 from atflower.evaluation.counting import ImagePredictionRecord, run_confidence_sweep
 from atflower.evaluation.reporting import write_comparison_reports
 from atflower.logging_utils import get_logger
+from atflower.training.drive_sync import stage_dataset_to_local_ssd
 
 logger = get_logger(__name__)
 
@@ -79,12 +80,15 @@ def evaluate_all_versions(
     prepared_dir: Path | None = None,
     runs_root: Path | None = None,
     reports_root: Path | None = None,
+    local_staging_dir: Path | None = None,
     base_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Evaluate all trained YOLO versions (YOLOv8, YOLO11, YOLO26) on the identical `test` split."""
     from ultralytics import YOLO
 
     resolved_prepared = prepared_dir or resolve_project_path(pipeline_cfg.dataset.prepared_dir, base_dir)
+    if local_staging_dir is not None:
+        resolved_prepared = stage_dataset_to_local_ssd(resolved_prepared, local_staging_dir)
     resolved_classes = resolve_project_path(pipeline_cfg.dataset.classes_file, base_dir)
     registry = load_class_registry(resolved_classes)
 
@@ -142,35 +146,50 @@ def evaluate_all_versions(
             "recall": round(float(box_metrics.mr), 4),
         }
 
-        # 2. Single inference pass at `min(conf_sweep)` -> fast multi-threshold counting sweep
+        # 2. Fast batched inference for counting sweep + accurate single-image latency sample (20 imgs)
         pred_records: list[ImagePredictionRecord] = []
-        latencies_ms: list[float] = []
-        for img_path in test_images:
-            lbl_path = test_lbl_dir / f"{img_path.stem}.txt"
-            gt_cids = _load_ground_truth_class_ids(lbl_path)
-
-            t0 = time.perf_counter()
+        batch_size = 16
+        for start in range(0, len(test_images), batch_size):
+            batch_paths = test_images[start : start + batch_size]
             preds = model.predict(
-                source=str(img_path),
+                source=[str(p) for p in batch_paths],
                 imgsz=pipeline_cfg.training.imgsz,
                 conf=min_sweep_conf,
                 iou=eval_cfg.iou_threshold,
                 max_det=eval_cfg.max_det,
                 verbose=False,
             )
-            latencies_ms.append((time.perf_counter() - t0) * 1000.0)
-
-            boxes = preds[0].boxes
-            p_cids = [int(x) for x in boxes.cls.cpu().tolist()] if boxes is not None and len(boxes) else []
-            p_confs = [float(x) for x in boxes.conf.cpu().tolist()] if boxes is not None and len(boxes) else []
-            pred_records.append(
-                ImagePredictionRecord(
-                    image_id=img_path.name,
-                    gt_class_ids=gt_cids,
-                    pred_class_ids=p_cids,
-                    pred_confidences=p_confs,
+            for img_path, pred in zip(batch_paths, preds, strict=True):
+                lbl_path = test_lbl_dir / f"{img_path.stem}.txt"
+                gt_cids = _load_ground_truth_class_ids(lbl_path)
+                boxes = pred.boxes
+                p_cids = [int(x) for x in boxes.cls.cpu().tolist()] if boxes is not None and len(boxes) else []
+                p_confs = [float(x) for x in boxes.conf.cpu().tolist()] if boxes is not None and len(boxes) else []
+                pred_records.append(
+                    ImagePredictionRecord(
+                        image_id=img_path.name,
+                        gt_class_ids=gt_cids,
+                        pred_class_ids=p_cids,
+                        pred_confidences=p_confs,
+                    )
                 )
-            )
+
+        # Warmup + 20 single-image latency benchmark for realistic single-frame edge FPS
+        latencies_ms: list[float] = []
+        sample_for_lat = test_images[: min(20, len(test_images))]
+        if sample_for_lat:
+            model.predict(source=str(sample_for_lat[0]), imgsz=pipeline_cfg.training.imgsz, conf=min_sweep_conf, verbose=False)
+            for img_path in sample_for_lat:
+                t0 = time.perf_counter()
+                model.predict(
+                    source=str(img_path),
+                    imgsz=pipeline_cfg.training.imgsz,
+                    conf=min_sweep_conf,
+                    iou=eval_cfg.iou_threshold,
+                    max_det=eval_cfg.max_det,
+                    verbose=False,
+                )
+                latencies_ms.append((time.perf_counter() - t0) * 1000.0)
 
         counting_sweep = run_confidence_sweep(
             records=pred_records,

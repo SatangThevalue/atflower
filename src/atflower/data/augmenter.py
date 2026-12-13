@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import random
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -175,6 +176,47 @@ def apply_quality_safe_lighting(
     return out, mode
 
 
+def _run_single_augmentation_job(
+    rec: SampleRecord,
+    cid: int,
+    aug_idx: int,
+    d4_op: str,
+    item_seed: int,
+    prepared_train_img_dir: Path,
+    prepared_train_lbl_dir: Path,
+    cfg: OfflineAugmentConfig,
+    jpeg_quality: int,
+) -> tuple[AugmentedSampleEntry, tuple[Path, list[BBoxAnnotation], str] | None]:
+    item_rng = random.Random(item_seed)
+    item_np_rng = np.random.default_rng(item_seed)
+
+    src_img_path = prepared_train_img_dir / f"{rec.unique_output_stem}.jpg"
+    with Image.open(src_img_path) as im:
+        rgb = im.convert("RGB")
+        aug_img, aug_boxes = transform_image_and_boxes_d4(rgb, rec.boxes, d4_op)
+        aug_img, light_op = apply_quality_safe_lighting(aug_img, item_rng, item_np_rng, cfg)
+
+    aug_stem = f"{rec.unique_output_stem}__aug{aug_idx + 1:02d}_{d4_op}"
+    out_img_path = prepared_train_img_dir / f"{aug_stem}.jpg"
+    out_lbl_path = prepared_train_lbl_dir / f"{aug_stem}.txt"
+
+    aug_img.save(out_img_path, format="JPEG", quality=jpeg_quality)
+    lbl_text = "\n".join(b.to_yolo_line() for b in aug_boxes)
+    out_lbl_path.write_text((lbl_text + "\n") if lbl_text else "", encoding="utf-8")
+
+    entry = AugmentedSampleEntry(
+        stem=aug_stem,
+        filename=out_img_path.name,
+        source_stem=rec.unique_output_stem,
+        primary_class_id=cid,
+        d4_op=d4_op,
+        lighting_op=light_op,
+        boxes=aug_boxes,
+    )
+    preview = (out_img_path, aug_boxes, f"C{cid}: {d4_op} + {light_op}") if aug_idx == 0 else None
+    return entry, preview
+
+
 def augment_train_split(
     train_records: list[SampleRecord],
     prepared_train_img_dir: Path,
@@ -185,9 +227,11 @@ def augment_train_split(
     cfg: OfflineAugmentConfig,
     jpeg_quality: int = 92,
     seed: int = 42,
+    io_workers: int = 8,
 ) -> OfflineAugmentResult:
     """
     Deterministically oversample minority classes in `train` split ONLY up to `target_min_per_class`.
+    Uses deterministic per-item RNG seeds so multithreaded execution is 100% reproducible.
     """
     by_class: dict[int, list[SampleRecord]] = defaultdict(list)
     for rec in train_records:
@@ -206,9 +250,8 @@ def augment_train_split(
         )
 
     rng = random.Random(seed)
-    np_rng = np.random.default_rng(seed)
-    added_entries: list[AugmentedSampleEntry] = []
-    preview_samples: list[tuple[Path, list[BBoxAnnotation], str]] = []
+    jobs: list[tuple[SampleRecord, int, int, str, int]] = []
+    job_counter = 0
 
     for cid in range(registry.num_classes):
         class_recs = sorted(by_class.get(cid, []), key=lambda r: r.unique_output_stem)
@@ -219,52 +262,57 @@ def augment_train_split(
         needed = target_min_per_class - n_orig
         max_possible = n_orig * cfg.max_aug_per_image
         to_generate = min(needed, max_possible)
-
         per_source_count: Counter[str] = Counter()
+
         logger.debug(
-            "Class %d (%s): orig=%d -> generating %d augmented train images (target=%d)",
+            "Class %d (%s): orig=%d -> scheduling %d augmented train images (target=%d)",
             cid,
             registry.id_to_name(cid),
             n_orig,
             to_generate,
             target_min_per_class,
         )
-
         for idx in range(to_generate):
             rec = class_recs[idx % n_orig]
             aug_idx = per_source_count[rec.unique_output_stem]
             per_source_count[rec.unique_output_stem] += 1
-
             d4_op = D4_OPS[aug_idx % len(D4_OPS)] if cfg.enable_d4_geometry else "identity"
-            src_img_path = prepared_train_img_dir / f"{rec.unique_output_stem}.jpg"
-            with Image.open(src_img_path) as im:
-                rgb = im.convert("RGB")
-                aug_img, aug_boxes = transform_image_and_boxes_d4(rgb, rec.boxes, d4_op)
-                aug_img, light_op = apply_quality_safe_lighting(aug_img, rng, np_rng, cfg)
+            item_seed = seed * 100003 + job_counter * 97 + cid
+            job_counter += 1
+            jobs.append((rec, cid, aug_idx, d4_op, item_seed))
 
-            aug_stem = f"{rec.unique_output_stem}__aug{aug_idx + 1:02d}_{d4_op}"
-            out_img_path = prepared_train_img_dir / f"{aug_stem}.jpg"
-            out_lbl_path = prepared_train_lbl_dir / f"{aug_stem}.txt"
+    logger.info(
+        "[Augment] Generating %d train-only offline augmented images (io_workers=%d)...",
+        len(jobs),
+        io_workers,
+    )
+    added_entries: list[AugmentedSampleEntry] = []
+    preview_samples: list[tuple[Path, list[BBoxAnnotation], str]] = []
 
-            aug_img.save(out_img_path, format="JPEG", quality=jpeg_quality, optimize=True)
-            lbl_text = "\n".join(b.to_yolo_line() for b in aug_boxes)
-            out_lbl_path.write_text((lbl_text + "\n") if lbl_text else "", encoding="utf-8")
-
-            counts_after[cid] += 1
-            added_entries.append(
-                AugmentedSampleEntry(
-                    stem=aug_stem,
-                    filename=out_img_path.name,
-                    source_stem=rec.unique_output_stem,
-                    primary_class_id=cid,
-                    d4_op=d4_op,
-                    lighting_op=light_op,
-                    boxes=aug_boxes,
-                )
+    with ThreadPoolExecutor(max_workers=max(1, int(io_workers))) as pool:
+        futures = [
+            pool.submit(
+                _run_single_augmentation_job,
+                rec,
+                cid,
+                aug_idx,
+                d4_op,
+                item_seed,
+                prepared_train_img_dir,
+                prepared_train_lbl_dir,
+                cfg,
+                jpeg_quality,
             )
-            if len(preview_samples) < 40 and aug_idx == 0:
-                caption = f"C{cid}: {d4_op} + {light_op}"
-                preview_samples.append((out_img_path, aug_boxes, caption))
+            for (rec, cid, aug_idx, d4_op, item_seed) in jobs
+        ]
+        for fut in futures:
+            entry, preview = fut.result()
+            added_entries.append(entry)
+            counts_after[entry.primary_class_id] += 1
+            if preview is not None and len(preview_samples) < 40:
+                preview_samples.append(preview)
+
+    added_entries.sort(key=lambda e: e.stem)
 
     preview_path: Path | None = None
     if cfg.save_preview_grid and preview_samples:
