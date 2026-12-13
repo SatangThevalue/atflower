@@ -1,25 +1,46 @@
-# ATFlower — Unified Multi-YOLO (`YOLOv8`, `YOLO11`, `YOLO26`) Training, Hailo Export & Gradio Inspection Platform
+# ATFlower — Unified Multi-YOLO (`YOLOv8`, `YOLO11`, `YOLO26`) Training, Auto-Augmentation, Hailo Export & Gradio Inspection Platform
 
-[![Open Train & Export in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/01_atflower_train_eval_export.ipynb) **Notebook 01: Train 3 YOLO + Eval + Export `.onnx` & `.hef`**
+[![Open Train & Export in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/01_atflower_train_eval_export.ipynb) **Notebook 01: Prepare + Health Gate + Train 3 YOLO + Eval + Export `.onnx` & `.hef`**
 
-[![Open Gradio UI in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/02_atflower_gradio_ui.ipynb) **Notebook 02: Launch Gradio Inspection UI**
+[![Open Gradio UI in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/02_atflower_gradio_ui.ipynb) **Notebook 02: Launch 4-Tab Gradio Inspection UI**
 
-แพลตฟอร์มครบวงจรสำหรับเทรน ประเมินผล แปลงโมเดล (`.onnx` & `.hef`) และตรวจสอบการนับคุณภาพดอกไม้ 10 คลาส ด้วย **YOLO 3 เวอร์ชัน (`YOLOv8`, `YOLO11`, `YOLO26`)** บน **Pipeline เดียวกันและ Dataset เดียวกัน** เพื่อนำไปใช้งานจริงบน **Raspberry Pi 5 + AI HAT+ (Hailo NPU)**
-
----
-
-## Key Capabilities
-
-- **Authoritative 10-Class Schema (`configs/classes.txt`)**: ล็อกรายชื่อและลำดับ Class ID `0..9` ชุดเดียวทั้งระบบ พร้อม Remap โฟลเดอร์ `1_ marigold_good` (`0 -> 1`) อัตโนมัติแบบ Non-Destructive
-- **Automated Label Studio Cleansing**: จัดการภาพซ้ำ MD5 40 คู่ (`keep_most_boxes`), กรองกรอบคลิกพลาดขนาดจิ๋ว (`< 0.01`), Pre-resize ภาพ 12MP (`1.71 GB -> ~150 MB`) เพื่อความเร็วบน Colab, และสร้างชุด Stratified INT8 Calibration (`hailo_calib/`)
-- **Unified Colab Training with Auto-Resume**: เทรน `YOLOv8`, `YOLO11`, `YOLO26` บน `dataset_sha256` เดียวกัน 100% พร้อม Local SSD staging และ Sync Checkpoint กลับ Shared Google Drive
-- **Shared Google Drive by `Folder ID` (Gmail Teammates)**: วางเพียง URL หรือ `Folder ID` ที่แชร์ผ่าน Gmail ระบบจัดการสร้าง Shortcut และ Mount ให้โดยอัตโนมัติทั้งเจ้าของและเพื่อนร่วมทีม
-- **Per-Version `.onnx` + `.hef` Export**: แปลง static `.onnx` + ORT Parity Check และคอมไพล์ `.hef` แยกครบทั้ง 3 เวอร์ชัน (รองรับ Hailo-8 / Hailo-8L / Hailo-10H)
-- **Dual-Mode Gradio 5 Inspection UI (4 Tabs)**: Image/Batch Counter, Configurable Video/RTSP Inspector (ROI + Stride + ByteTrack + CSV/MP4), Live Webcam Stream, และ 3-Model Side-by-Side Comparison
+แพลตฟอร์มครบวงจรสำหรับเทรน ประเมินผล แปลงโมเดล (`.onnx` & `.hef`) และตรวจสอบการนับคุณภาพดอกไม้ 10 คลาส ด้วย **YOLO 3 เวอร์ชัน (`YOLOv8`, `YOLO11`, `YOLO26`)** บน **Pipeline เดียวกันและ Dataset เดียวกัน** เพื่อนำไปใช้งานจริงบน **Raspberry Pi 5 + AI HAT+ (Hailo-8 / Hailo-8L / Hailo-10H NPU)**
 
 ---
 
-## Authoritative Classes (`configs/classes.txt`)
+## System Architecture
+
+```mermaid
+flowchart LR
+    GH["GitHub Public Repo (Code & Docs ONLY)"] --> COLAB["Google Colab GPU"]
+    DRIVE["Shared Google Drive (Folder ID: 1Lxrg...0I0)"] <--> COLAB
+    COLAB --> PREP["1. Strict 10-Class Prepare + Auto-Augment (Train-Only)"]
+    PREP --> GATE["2. Pre-Training Health Gate (8 Checks + 4 Charts)"]
+    GATE --> TRAIN["3. Unified Train (YOLOv8 / YOLO11 / YOLO26)"]
+    TRAIN --> EVAL["4. Counting Benchmark (mAP + Count MAE + Conf Sweep)"]
+    TRAIN --> EXP["5. Auto-Named .onnx & .hef Export"]
+    EXP --> RPI5["Raspberry Pi 5 + AI HAT+ (Hailo NPU)"]
+    TRAIN --> UI["6. Gradio 4-Tab Inspection UI"]
+```
+
+---
+
+## Core Engineering Techniques & Features
+
+| หมวดงาน | เทคนิคที่ออกแบบและบังคับใช้ในโปรเจค |
+|---|---|
+| **1. Strict 10-Class Schema** | ยึดลำดับ Class ID `0..9` จาก [configs/classes.txt](configs/classes.txt) เพียงไฟล์เดียว พร้อม Remap โฟลเดอร์ `1_ marigold_good` (`0 -> 1`) อัตโนมัติแบบไม่แก้ไขไฟล์ดิบ |
+| **2. Automated QA Cleansing** | ตัดภาพซ้ำ MD5 (`keep_most_boxes` จัดการ 40 คู่ใน `4_ dianthus_bad`), กรองกรอบคลิกพลาด (`< 0.01`), และ Pre-resize ภาพ 12MP (`1.71 GB -> ~150 MB`) เพื่อความเร็วบน Colab |
+| **3. Auto-Adaptive 2-Layer Augmentation** | คำนวณค่าให้อัตโนมัติ (`mode="auto"`): Layer 2 เติมคลาสเล็กใน `train` ด้วยสมมาตร **$D_4$ (90°/180°/270° + Flip)** แบบ Lossless BBox + แสงปลอดภัย (ไม่แตะ `val`/`test`); Layer 1 ล็อก `hsv_h <= 0.008`, `hsv_s <= 0.30` รักษาสี `good` vs `bad` |
+| **4. Pre-Training Visual Health Gate** | ก่อนเริ่มเทรนบน Colab แสดง **8-Point Health Scorecard**, ตารางรายคลาส Before/After, และ **กราฟวิเคราะห์ความละเอียดสูง 4 ชุด** (Class Balance, Anomaly Funnel/Density/640px Scatter/Heatmap, Good vs Bad Balance, และ `augment_preview_grid.png`) |
+| **5. Multi-User Auto-Naming & Ledger** | ตั้งชื่อ `EXPERIMENT_ID` (`exp_<timestamp>_<scale>_<hw>_<user>_<hash6>`), ไฟล์น้ำหนัก `.pt`, `.onnx`, `.hef`, และรายงานอัตโนมัติ พร้อมบันทึกทะเบียนกลาง `03_runs/_TEAM_EXPERIMENTS_LEDGER.csv` ป้องกันทีมเขียนทับกัน |
+| **6. Per-Version `.onnx` & `.hef`** | ส่งออก static `.onnx` (`640×640`, `opset=12`, `dynamic=False`) + ORT Parity Check และคอมไพล์ `.hef` แยกครบทั้ง `YOLOv8`, `YOLO11`, `YOLO26` (พร้อมกฎ `a8_w8` สำหรับ `YOLO26` และ INT8 conf offset `-0.05`) |
+| **7. Structured Logging (`INFO`/`DEBUG`)** | หน้าจอ Colab สะอาดที่ระดับ `INFO`, บันทึก `DEBUG` trace ลง Shared Drive อัตโนมัติ และเปิดดู `DEBUG` สดได้ใน 1 คลิก |
+| **8. Dual-Mode Gradio Inspection UI** | 4 แท็บครบ: Image/Batch Counter, Configurable Video/RTSP (ROI + Stride + ByteTrack + CSV/MP4), Live Webcam Stream, และ 3-Model Side-by-Side Comparison |
+
+---
+
+## Authoritative 10 Classes (`configs/classes.txt`)
 
 | ID | Class Name | ID | Class Name |
 |---:|---|---:|---|
@@ -31,31 +52,39 @@
 
 ---
 
-## Quickstart (Local PC)
+## Quickstart
 
+### 1. Google Colab (แนะนำสำหรับทีม — 1-Click)
+1. กดปุ่ม **Open Train & Export in Colab** ด้านบน -> เปิด **Runtime -> Change runtime type -> T4 GPU**
+2. URL Shared Drive ของทีม (`1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0`) และโหมด `auto` ถูกตั้งค่าไว้ให้แล้ว — กดรันเรียงตามสารบัญ **หมวด 1 -> หมวด 8** ได้ทันที!
+3. เปิด **Notebook 02 (Gradio UI)** ด้วย `EXPERIMENT_ID = "LATEST"` เพื่อทดสอบโมเดลจากภาพ/วิดีโอ/กล้อง
+
+### 2. Local PC (สำหรับพัฒนาและทดสอบ)
 ```bash
-# 1. สร้าง virtual environment และติดตั้งแพ็กเกจ
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[all]"
 
-# 2. เตรียม Dataset จาก data/processed/ (ทดสอบ dry-run ก่อนได้)
-atflower prepare --config configs/pipeline.yaml --dry-run
-atflower prepare --config configs/pipeline.yaml
+# เตรียมข้อมูล + Auto-Augment + สร้างกราฟ Pre-Training Diagnostics
+atflower --config configs/pipeline.yaml prepare --dry-run
+atflower --config configs/pipeline.yaml prepare
 
-# 3. เทรน / ประเมินผล / Export .onnx & .hef
+# เทรน / วัดผล / Export / เปิด Gradio UI
 atflower train
 atflower evaluate
 atflower export
-
-# 4. เปิด Gradio Inspection UI
 atflower ui --host 127.0.0.1 --port 7860
+
+# ตรวจสอบความสะอาดก่อน Push ขึ้น GitHub (บังคับตาม Rule 2 & Rule 9)
+pytest -v tests/
+python3 scripts/check_repo_hygiene.py
 ```
 
 ---
 
-## Documentation & Governance
+## Complete Documentation & Governance Index
 
-- **กฎและเงื่อนไขข้อบังคับของโปรเจค**: [PROJECT_RULES.md](PROJECT_RULES.md)
-- **คู่มืออัปโหลดเฉพาะโค้ดขึ้น GitHub**: [docs/GITHUB_PUBLISH_GUIDE.md](docs/GITHUB_PUBLISH_GUIDE.md)
-- **คู่มือทีมสำหรับรันบน Google Colab + แชร์ Drive ผ่าน Gmail Folder ID**: [docs/COLAB_TEAM_GUIDE.md](docs/COLAB_TEAM_GUIDE.md)
-- **คู่มือแปลง `.hef` และนำไปรันบน Raspberry Pi 5 + AI HAT+**: [docs/HAILO_RPI5_GUIDE.md](docs/HAILO_RPI5_GUIDE.md)
+- **กฎข้อบังคับถาวรของโปรเจค (9 Rules)**: [PROJECT_RULES.md](PROJECT_RULES.md) & [AGENTS.md](AGENTS.md)
+- **เทคนิค YOLO Augmentation & วิธีอ่านกราฟตรวจสุขภาพข้อมูล 4 ชุด**: [docs/AUGMENTATION_TECHNIQUES.md](docs/AUGMENTATION_TECHNIQUES.md)
+- **คู่มือทีมสำหรับใช้งานบน Google Colab & Shared Drive**: [docs/COLAB_TEAM_GUIDE.md](docs/COLAB_TEAM_GUIDE.md)
+- **คู่มือแปลง `.onnx`/`.hef` และนำไปรันบน Raspberry Pi 5 + AI HAT+**: [docs/HAILO_RPI5_GUIDE.md](docs/HAILO_RPI5_GUIDE.md)
+- **คู่มืออัปโหลดเฉพาะโค้ดขึ้น GitHub & กฎ Sync เอกสาร**: [docs/GITHUB_PUBLISH_GUIDE.md](docs/GITHUB_PUBLISH_GUIDE.md)

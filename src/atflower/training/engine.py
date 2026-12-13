@@ -102,10 +102,20 @@ def build_train_kwargs(
     data_yaml: Path,
     project_dir: Path,
     run_name: str,
+    auto_recommended_preset: str | None = None,
 ) -> dict[str, Any]:
     """Assemble identical Ultralytics training arguments for fair 3-version comparison."""
     t = pipeline_cfg.training
-    aug = t.augment
+    preset_name, aug = t.resolved_augment(auto_recommended_preset=auto_recommended_preset)
+    logger.info(
+        "Resolved online augmentation preset for '%s': '%s' (degrees=%.1f, hsv_h=%.3f, hsv_s=%.2f, mixup=%.2f)",
+        model_spec.key,
+        preset_name,
+        aug.degrees,
+        aug.hsv_h,
+        aug.hsv_s,
+        aug.mixup,
+    )
     kwargs: dict[str, Any] = {
         "data": str(data_yaml),
         "imgsz": t.imgsz,
@@ -123,14 +133,20 @@ def build_train_kwargs(
         "project": str(project_dir),
         "name": run_name,
         "exist_ok": True,
+        "degrees": aug.degrees,
+        "translate": aug.translate,
+        "scale": aug.scale,
+        "shear": aug.shear,
+        "perspective": aug.perspective,
+        "fliplr": aug.fliplr,
+        "flipud": aug.flipud,
         "mosaic": aug.mosaic,
         "close_mosaic": aug.close_mosaic,
+        "mixup": aug.mixup,
+        "erasing": aug.erasing,
         "hsv_h": aug.hsv_h,
         "hsv_s": aug.hsv_s,
         "hsv_v": aug.hsv_v,
-        "fliplr": aug.fliplr,
-        "flipud": aug.flipud,
-        "scale": aug.scale,
     }
     kwargs.update(model_spec.train_overrides)
     return kwargs
@@ -156,6 +172,9 @@ def train_all_versions(
     resolved_classes = resolve_project_path(pipeline_cfg.dataset.classes_file, base_dir)
     manifest = _read_split_manifest(resolved_prepared)
     dataset_sha256 = str(manifest["dataset_sha256"])
+    auto_recommended_preset = (manifest.get("auto_augmentation_decision") or {}).get(
+        "recommended_online_preset"
+    )
 
     data_yaml = resolved_prepared / "data.yaml"
     if not data_yaml.exists():
@@ -282,6 +301,7 @@ def train_all_versions(
             data_yaml=active_data_yaml,
             project_dir=local_work_project,
             run_name=spec.key,
+            auto_recommended_preset=auto_recommended_preset,
         )
         if epochs_override is not None:
             kwargs["epochs"] = epochs_override

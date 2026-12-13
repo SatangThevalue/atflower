@@ -26,7 +26,10 @@ from atflower.config import (
     load_class_registry,
     resolve_project_path,
 )
+from atflower.data.augmenter import OfflineAugmentResult, augment_train_split
+from atflower.data.auto_policy import AutoAugmentationDecision, compute_auto_augmentation_policy
 from atflower.data.calibration import export_hailo_calibration_set
+from atflower.data.diagnostics import PretrainDiagnosticsResult, generate_pretrain_diagnostics
 from atflower.data.label_studio import SampleRecord, ingest_label_studio_exports
 from atflower.data.validator import validate_and_clean_records
 from atflower.logging_utils import get_logger
@@ -44,6 +47,9 @@ class PrepareResult:
     split_counts: dict[str, int]
     qa_report: dict[str, Any]
     calib_summary: dict[str, Any] | None
+    auto_decision: AutoAugmentationDecision | None = None
+    augment_result: OfflineAugmentResult | None = None
+    diagnostics: PretrainDiagnosticsResult | None = None
 
 
 def _stratified_group_split(
@@ -110,15 +116,34 @@ def _stratified_group_split(
 def _compute_dataset_sha256(
     splits: dict[str, list[SampleRecord]],
     registry: ClassRegistry,
+    auto_decision: AutoAugmentationDecision | None = None,
+    augment_result: OfflineAugmentResult | None = None,
 ) -> str:
-    """Deterministic SHA-256 fingerprint over authoritative classes + exact split membership + labels."""
+    """Deterministic SHA-256 over authoritative classes + exact split membership + augmentation policy."""
     hasher = hashlib.sha256()
     hasher.update("\n".join(registry.names).encode("utf-8"))
+    if auto_decision is not None:
+        policy_sig = json.dumps(
+            {
+                "offline_enabled": auto_decision.offline_enabled,
+                "target_min_per_class": auto_decision.target_min_per_class,
+                "max_aug_per_image": auto_decision.max_aug_per_image,
+                "recommended_online_preset": auto_decision.recommended_online_preset,
+            },
+            sort_keys=True,
+        )
+        hasher.update(f"\n[policy]{policy_sig}\n".encode("utf-8"))
     for split_name in ("train", "val", "test"):
         hasher.update(f"\n[{split_name}]\n".encode("utf-8"))
         for rec in splits[split_name]:
             box_sig = ";".join(b.to_yolo_line() for b in rec.boxes)
             line = f"{rec.unique_output_stem}|{rec.md5}|{box_sig}\n"
+            hasher.update(line.encode("utf-8"))
+    if augment_result is not None and augment_result.added_entries:
+        hasher.update(b"\n[train_offline_augmented]\n")
+        for entry in sorted(augment_result.added_entries, key=lambda e: e.stem):
+            box_sig = ";".join(b.to_yolo_line() for b in entry.boxes)
+            line = f"{entry.stem}|{entry.d4_op}|{entry.lighting_op}|{box_sig}\n"
             hasher.update(line.encode("utf-8"))
     return hasher.hexdigest()
 
@@ -186,20 +211,120 @@ def prepare_dataset(
         test_ratio=ratios.test,
         seed=pipeline_cfg.project.seed,
     )
-    dataset_sha256 = _compute_dataset_sha256(splits, registry)
+
+    train_class_counts = Counter(
+        rec.primary_class_id for rec in splits["train"] if rec.primary_class_id >= 0
+    )
+    auto_decision = compute_auto_augmentation_policy(
+        train_class_image_counts=dict(train_class_counts),
+        offline_cfg=pipeline_cfg.dataset.offline_augment,
+        online_preset_requested=pipeline_cfg.training.augment_preset,
+    )
     logger.info(
-        "Dataset prepared summary: scanned=%d clean=%d dups_dropped=%d micro_filtered=%d split=%s sha256=%s",
-        validated.qa_report["images_scanned"],
-        validated.qa_report["images_after_cleaning"],
-        validated.qa_report["duplicate_images_dropped"],
-        validated.qa_report["micro_boxes_filtered_count"],
-        {k: len(v) for k, v in splits.items()},
-        dataset_sha256[:12],
+        "Auto-Augment Policy: offline=%s (target=%d/class) | online_preset='%s'",
+        auto_decision.offline_enabled,
+        auto_decision.target_min_per_class,
+        auto_decision.recommended_online_preset,
     )
 
     resolved_prepared.mkdir(parents=True, exist_ok=True)
     qa_report_path = resolved_prepared / "qa_report.json"
     split_manifest_path = resolved_prepared / "split_manifest.json"
+    diagnostics_dir = resolved_prepared / "diagnostics"
+
+    augment_result: OfflineAugmentResult | None = None
+    data_yaml_path: Path | None = None
+    calib_summary: dict[str, Any] | None = None
+
+    if not dry_run:
+        # Clean old images/labels subdirs to avoid stale files from prior runs
+        for sub in ("images", "labels"):
+            sub_path = resolved_prepared / sub
+            if sub_path.exists():
+                shutil.rmtree(sub_path)
+
+        prepared_image_map: dict[str, Path] = {}
+        for split_name in ("train", "val", "test"):
+            img_dir = resolved_prepared / "images" / split_name
+            lbl_dir = resolved_prepared / "labels" / split_name
+            img_dir.mkdir(parents=True, exist_ok=True)
+            lbl_dir.mkdir(parents=True, exist_ok=True)
+
+            for rec in splits[split_name]:
+                out_img = img_dir / f"{rec.unique_output_stem}.jpg"
+                out_lbl = lbl_dir / f"{rec.unique_output_stem}.txt"
+                _save_prepared_image(
+                    src_path=rec.image_path,
+                    dst_path=out_img,
+                    max_side=pipeline_cfg.dataset.pre_resize_max_side,
+                    jpeg_quality=pipeline_cfg.dataset.jpeg_quality,
+                )
+                prepared_image_map[rec.unique_output_stem] = out_img
+                label_content = "\n".join(b.to_yolo_line() for b in rec.boxes)
+                out_lbl.write_text(
+                    (label_content + "\n") if label_content else "",
+                    encoding="utf-8",
+                )
+
+        # Layer 2: Train-Only Offline Class-Balanced Augmentation (strictly post-split!)
+        if auto_decision.offline_enabled and auto_decision.target_min_per_class > 0:
+            augment_result = augment_train_split(
+                train_records=splits["train"],
+                prepared_train_img_dir=resolved_prepared / "images" / "train",
+                prepared_train_lbl_dir=resolved_prepared / "labels" / "train",
+                diagnostics_dir=diagnostics_dir,
+                registry=registry,
+                target_min_per_class=auto_decision.target_min_per_class,
+                cfg=pipeline_cfg.dataset.offline_augment,
+                jpeg_quality=pipeline_cfg.dataset.jpeg_quality,
+                seed=pipeline_cfg.project.seed,
+            )
+
+        # Write authoritative classes.txt copy & canonical data.yaml
+        (resolved_prepared / "classes.txt").write_text(
+            "\n".join(registry.names) + "\n", encoding="utf-8"
+        )
+        data_yaml_path = resolved_prepared / "data.yaml"
+        data_yaml_obj = {
+            "path": ".",
+            "train": "images/train",
+            "val": "images/val",
+            "test": "images/test",
+            "nc": registry.num_classes,
+            "names": registry.as_yolo_names_dict(),
+        }
+        data_yaml_path.write_text(
+            yaml.safe_dump(data_yaml_obj, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+
+        calib_summary = export_hailo_calibration_set(
+            split_records=splits,
+            prepared_image_map=prepared_image_map,
+            output_dir=resolved_prepared,
+            registry=registry,
+            num_samples=pipeline_cfg.dataset.hailo_calib_samples,
+            target_imgsz=pipeline_cfg.export.imgsz,
+            seed=pipeline_cfg.project.seed,
+        )
+
+    dataset_sha256 = _compute_dataset_sha256(
+        splits=splits,
+        registry=registry,
+        auto_decision=auto_decision,
+        augment_result=augment_result,
+    )
+
+    diagnostics = generate_pretrain_diagnostics(
+        splits=splits,
+        qa_report=validated.qa_report,
+        auto_decision=auto_decision,
+        augment_result=augment_result,
+        pipeline_cfg=pipeline_cfg,
+        registry=registry,
+        output_dir=resolved_prepared,
+        dry_run=dry_run,
+    )
 
     split_class_breakdown: dict[str, dict[str, int]] = {}
     manifest_items: dict[str, list[dict[str, Any]]] = {}
@@ -226,7 +351,24 @@ def prepare_dataset(
             registry.id_to_name(cid): int(c_counter[cid]) for cid in range(registry.num_classes)
         }
 
-    split_counts = {k: len(v) for k, v in splits.items()}
+    train_aug_added = len(augment_result.added_entries) if augment_result else 0
+    split_counts = {
+        "train_original": len(splits["train"]),
+        "train_augmented_added": train_aug_added,
+        "train": len(splits["train"]) + train_aug_added,
+        "val": len(splits["val"]),
+        "test": len(splits["test"]),
+    }
+    logger.info(
+        "Dataset prepared summary: scanned=%d clean=%d dups_dropped=%d micro_filtered=%d split=%s sha256=%s",
+        validated.qa_report["images_scanned"],
+        validated.qa_report["images_after_cleaning"],
+        validated.qa_report["duplicate_images_dropped"],
+        validated.qa_report["micro_boxes_filtered_count"],
+        split_counts,
+        dataset_sha256[:12],
+    )
+
     split_manifest = {
         "dataset_sha256": dataset_sha256,
         "seed": pipeline_cfg.project.seed,
@@ -234,6 +376,9 @@ def prepare_dataset(
         "split_ratios": ratios.model_dump(),
         "split_image_counts": split_counts,
         "split_class_box_counts": split_class_breakdown,
+        "auto_augmentation_decision": auto_decision.to_dict(),
+        "offline_augment_summary": augment_result.summary_dict(registry) if augment_result else None,
+        "pretrain_health_status": diagnostics.health_report["overall_status"],
         "dry_run": dry_run,
         "splits": manifest_items,
     }
@@ -245,75 +390,6 @@ def prepare_dataset(
         json.dumps(split_manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
-    if dry_run:
-        return PrepareResult(
-            prepared_dir=resolved_prepared,
-            data_yaml_path=None,
-            qa_report_path=qa_report_path,
-            split_manifest_path=split_manifest_path,
-            dataset_sha256=dataset_sha256,
-            split_counts=split_counts,
-            qa_report=validated.qa_report,
-            calib_summary=None,
-        )
-
-    # Clean old images/labels subdirs to avoid stale files from prior runs
-    for sub in ("images", "labels"):
-        sub_path = resolved_prepared / sub
-        if sub_path.exists():
-            shutil.rmtree(sub_path)
-
-    prepared_image_map: dict[str, Path] = {}
-    for split_name in ("train", "val", "test"):
-        img_dir = resolved_prepared / "images" / split_name
-        lbl_dir = resolved_prepared / "labels" / split_name
-        img_dir.mkdir(parents=True, exist_ok=True)
-        lbl_dir.mkdir(parents=True, exist_ok=True)
-
-        for rec in splits[split_name]:
-            out_img = img_dir / f"{rec.unique_output_stem}.jpg"
-            out_lbl = lbl_dir / f"{rec.unique_output_stem}.txt"
-            _save_prepared_image(
-                src_path=rec.image_path,
-                dst_path=out_img,
-                max_side=pipeline_cfg.dataset.pre_resize_max_side,
-                jpeg_quality=pipeline_cfg.dataset.jpeg_quality,
-            )
-            prepared_image_map[rec.unique_output_stem] = out_img
-            label_content = "\n".join(b.to_yolo_line() for b in rec.boxes)
-            out_lbl.write_text(
-                (label_content + "\n") if label_content else "",
-                encoding="utf-8",
-            )
-
-    # Write authoritative classes.txt copy & canonical data.yaml
-    (resolved_prepared / "classes.txt").write_text(
-        "\n".join(registry.names) + "\n", encoding="utf-8"
-    )
-    data_yaml_path = resolved_prepared / "data.yaml"
-    data_yaml_obj = {
-        "path": ".",
-        "train": "images/train",
-        "val": "images/val",
-        "test": "images/test",
-        "nc": registry.num_classes,
-        "names": registry.as_yolo_names_dict(),
-    }
-    data_yaml_path.write_text(
-        yaml.safe_dump(data_yaml_obj, sort_keys=False, allow_unicode=True),
-        encoding="utf-8",
-    )
-
-    calib_summary = export_hailo_calibration_set(
-        split_records=splits,
-        prepared_image_map=prepared_image_map,
-        output_dir=resolved_prepared,
-        registry=registry,
-        num_samples=pipeline_cfg.dataset.hailo_calib_samples,
-        target_imgsz=pipeline_cfg.export.imgsz,
-        seed=pipeline_cfg.project.seed,
-    )
-
     return PrepareResult(
         prepared_dir=resolved_prepared,
         data_yaml_path=data_yaml_path,
@@ -323,4 +399,7 @@ def prepare_dataset(
         split_counts=split_counts,
         qa_report=validated.qa_report,
         calib_summary=calib_summary,
+        auto_decision=auto_decision,
+        augment_result=augment_result,
+        diagnostics=diagnostics,
     )

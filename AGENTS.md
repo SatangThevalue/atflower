@@ -1,0 +1,30 @@
+# AGENTS.md — Mandatory Rules & Architecture Memory for AI Agents (Project ATFlower)
+
+Any AI coding agent (Antigravity, Claude Code, Codex, Cursor, etc.) working in this repository **MUST strictly obey all 9 project rules** documented in `PROJECT_RULES.md`:
+
+1. **Authoritative 10-Class Schema (`configs/classes.txt` ONLY)**:
+   - Never reorder, rename, or collapse the 10 classes in `configs/classes.txt` (`0: 10: pansy_bad`, `1: 1: marigold_good`, ..., `9: 9: pansy_good`).
+   - Always remap incoming Label Studio folders through `ClassRegistry` (specifically resolving `1_ marigold_good` local ID `0` -> master ID `1`) without modifying raw files under `data/processed/`.
+2. **Code-Only GitHub Policy**:
+   - NEVER commit `/data/`, `/runs/`, `/exports/`, `/reports/`, `.venv/`, `*.pt`, `*.onnx`, `*.hef`, `*.whl`, `.env`, or files > 5 MB.
+   - Always keep root-anchored directory ignores (`/data/`, `/runs/`, etc.) in `.gitignore` so `src/atflower/data/` remains tracked.
+   - Always run `python3 scripts/check_repo_hygiene.py` before committing or pushing.
+3. **Single Locked Dataset Across 3 YOLO Versions**:
+   - `YOLOv8`, `YOLO11`, and `YOLO26` MUST train and evaluate on the exact same `data.yaml`, `split_manifest.json`, `auto_augmentation_decision`, and `dataset_sha256`.
+4. **Mandatory Data Cleansing**:
+   - Deduplicate MD5 duplicates (`keep_most_boxes` handles the 40 duplicate pairs in `4_ dianthus_bad`), filter micro-boxes (`< 0.01`), and pre-resize high-res phone photos (`<= 1280px`) into `prepared/`.
+5. **Hailo RPi 5 Edge Compliance**:
+   - Export static-shape ONNX (`imgsz=640`, `opset=12`, `dynamic=False`, `nms=False`) + ORT parity check, and per-version Hailo `.hef` (preserving `a8_w8` matmul constraint for `yolo26`, INT8 calibration from `hailo_calib/`, and `recommended_hailo_int8_conf = best_count_conf - 0.05`).
+6. **Shared Google Drive Workspace**:
+   - Default Shared Drive URL: `https://drive.google.com/drive/u/0/folders/1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0` (editable in Colab form / `configs/colab_drive.yaml`).
+   - Resolve via `src/atflower/colab/drive_resolver.py` (works for both Owner and Gmail teammates).
+7. **Automatic Multi-User Naming & Team Ledger**:
+   - Use `src/atflower/naming.py` (`auto_new` / `resume_latest` / `LATEST`, canonical `atflower_<variant>_<exp_id>_...` filenames, and `03_runs/_TEAM_EXPERIMENTS_LEDGER.csv`) to prevent teammates from overwriting each other.
+8. **Quality-Safe Auto-Adaptive Augmentation & Pre-Training Health Gate**:
+   - Offline augmentation (`src/atflower/data/augmenter.py`) MUST run strictly on `train` split AFTER splitting (zero val/test leakage), using exact $D_4$ symmetries + hue-preserving lighting.
+   - Keep `hsv_h <= 0.008`, `hsv_s <= 0.30`, `erasing <= 0.15` to preserve `*_good` vs `*_bad` flower quality cues.
+   - Always generate `src/atflower/data/diagnostics.py` (8-point Health Scorecard + 4 PNG charts) before training.
+9. **Living Documentation, Structured Logging & Colab TOC Standard**:
+   - Use `src/atflower/logging_utils.py` (`INFO` default, `DEBUG` toggle + file log) instead of bare `print()` inside library code.
+   - Keep `README.md`, `docs/*.md`, `PROJECT_RULES.md`, and `notebooks/*.ipynb` (with collapsible `## 1.`..`## N.` Colab Table of Contents + Thai explanations) in sync with every code change.
+   - Verify `.venv/bin/ruff check --select F,B src/ tests/ scripts/ edge_rpi5/`, `.venv/bin/pytest -v tests/`, and `python3 scripts/check_repo_hygiene.py` before every push.

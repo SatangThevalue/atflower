@@ -123,6 +123,18 @@ class SplitRatios(BaseModel):
         return self
 
 
+class OfflineAugmentConfig(BaseModel):
+    mode: Literal["auto", "off", "custom"] = "auto"
+    custom_target_per_class: int = Field(default=150, ge=0, le=2000)
+    max_aug_per_image: int = Field(default=6, ge=1, le=12)
+    enable_d4_geometry: bool = True
+    enable_safe_lighting: bool = True
+    brightness_delta: float = Field(default=0.15, ge=0.0, le=0.35)
+    contrast_delta: float = Field(default=0.15, ge=0.0, le=0.35)
+    noise_std: float = Field(default=4.0, ge=0.0, le=15.0)
+    save_preview_grid: bool = True
+
+
 class DatasetConfig(BaseModel):
     classes_file: str = "./configs/classes.txt"
     input_dir: str = "./data/processed"
@@ -134,23 +146,82 @@ class DatasetConfig(BaseModel):
     jpeg_quality: int = Field(default=92, ge=50, le=100)
     split_ratios: SplitRatios = Field(default_factory=SplitRatios)
     hailo_calib_samples: int = Field(default=256, ge=16)
+    offline_augment: OfflineAugmentConfig = Field(default_factory=OfflineAugmentConfig)
 
 
 class AugmentConfig(BaseModel):
-    mosaic: float = 1.0
-    close_mosaic: int = 10
-    hsv_h: float = 0.015
-    hsv_s: float = 0.6
-    hsv_v: float = 0.4
-    fliplr: float = 0.5
-    flipud: float = 0.2
-    scale: float = 0.5
+    degrees: float = Field(default=30.0, ge=0.0, le=180.0)
+    translate: float = Field(default=0.12, ge=0.0, le=0.5)
+    scale: float = Field(default=0.50, ge=0.0, le=0.9)
+    shear: float = Field(default=2.0, ge=0.0, le=15.0)
+    perspective: float = Field(default=0.0003, ge=0.0, le=0.002)
+    fliplr: float = Field(default=0.50, ge=0.0, le=1.0)
+    flipud: float = Field(default=0.50, ge=0.0, le=1.0)
+    mosaic: float = Field(default=1.0, ge=0.0, le=1.0)
+    close_mosaic: int = Field(default=15, ge=0)
+    mixup: float = Field(default=0.10, ge=0.0, le=0.5)
+    erasing: float = Field(default=0.15, ge=0.0, le=0.5)
+    hsv_h: float = Field(default=0.008, ge=0.0, le=0.1)
+    hsv_s: float = Field(default=0.30, ge=0.0, le=0.9)
+    hsv_v: float = Field(default=0.35, ge=0.0, le=0.9)
+
+
+ONLINE_AUGMENT_PRESETS: dict[str, dict[str, float | int]] = {
+    "flower_strong_safe": {
+        "degrees": 35.0,
+        "translate": 0.12,
+        "scale": 0.55,
+        "shear": 2.0,
+        "perspective": 0.0003,
+        "fliplr": 0.50,
+        "flipud": 0.50,
+        "mosaic": 1.0,
+        "close_mosaic": 15,
+        "mixup": 0.12,
+        "erasing": 0.15,
+        "hsv_h": 0.008,
+        "hsv_s": 0.30,
+        "hsv_v": 0.35,
+    },
+    "flower_balanced": {
+        "degrees": 30.0,
+        "translate": 0.12,
+        "scale": 0.50,
+        "shear": 2.0,
+        "perspective": 0.0003,
+        "fliplr": 0.50,
+        "flipud": 0.50,
+        "mosaic": 1.0,
+        "close_mosaic": 15,
+        "mixup": 0.10,
+        "erasing": 0.15,
+        "hsv_h": 0.008,
+        "hsv_s": 0.30,
+        "hsv_v": 0.35,
+    },
+    "minimal": {
+        "degrees": 15.0,
+        "translate": 0.08,
+        "scale": 0.35,
+        "shear": 0.0,
+        "perspective": 0.0,
+        "fliplr": 0.50,
+        "flipud": 0.50,
+        "mosaic": 0.80,
+        "close_mosaic": 10,
+        "mixup": 0.0,
+        "erasing": 0.05,
+        "hsv_h": 0.006,
+        "hsv_s": 0.20,
+        "hsv_v": 0.25,
+    },
+}
 
 
 class TrainingConfig(BaseModel):
     imgsz: int = Field(default=640, ge=320)
-    epochs: int = Field(default=100, ge=1)
-    patience: int = Field(default=25, ge=0)
+    epochs: int = Field(default=120, ge=1)
+    patience: int = Field(default=30, ge=0)
     batch: int = -1
     workers: int = Field(default=4, ge=0)
     optimizer: str = "auto"
@@ -159,7 +230,17 @@ class TrainingConfig(BaseModel):
     max_det: int = Field(default=300, ge=1)
     save_period: int = Field(default=10, ge=0)
     device: str = "auto"
+    augment_preset: Literal["auto", "flower_strong_safe", "flower_balanced", "minimal", "custom"] = "auto"
     augment: AugmentConfig = Field(default_factory=AugmentConfig)
+
+    def resolved_augment(self, auto_recommended_preset: str | None = None) -> tuple[str, AugmentConfig]:
+        """Resolve effective online augmentation preset name and AugmentConfig."""
+        chosen = self.augment_preset
+        if chosen == "auto":
+            chosen = auto_recommended_preset if auto_recommended_preset in ONLINE_AUGMENT_PRESETS else "flower_balanced"
+        if chosen in ONLINE_AUGMENT_PRESETS:
+            return chosen, AugmentConfig.model_validate(ONLINE_AUGMENT_PRESETS[chosen])
+        return "custom", self.augment
 
 
 class PMScoreWeights(BaseModel):

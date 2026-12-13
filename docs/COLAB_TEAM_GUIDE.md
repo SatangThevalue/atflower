@@ -1,63 +1,65 @@
-# คู่มือทีมสำหรับใช้งาน Google Colab & Shared Google Drive ผ่าน `Folder ID`
+# คู่มือทีมสำหรับใช้งาน Google Colab & Shared Google Drive (ATFlower)
 
-คู่มือนี้อธิบายวิธีเตรียมโฟลเดอร์ Google Drive กลาง แชร์ให้เพื่อนร่วมทีมผ่าน **Gmail** และนำ URL / `Folder ID` ไปใช้งานใน Google Colab ได้ทันทีทั้งเจ้าของโฟลเดอร์และเพื่อนร่วมทีม
+คู่มือฉบับปฏิบัติจริงสำหรับสมาชิกในทีมทุกคนตั้งแต่รับลิงก์แชร์ Google Drive ทาง Gmail จนถึงรันเทรน 3 เวอร์ชัน ตรวจกราฟสุขภาพข้อมูล และเปิด Gradio UI
 
 ---
 
-## 1. โครงสร้างโฟลเดอร์มาตรฐานบน Shared Google Drive
+## 1. โฟลเดอร์ Shared Google Drive กลางของทีม
 
-ให้หัวหน้าทีมสร้างโฟลเดอร์หลัก 1 โฟลเดอร์บน Google Drive (เช่นชื่อ `ATFlower_Shared_Workspace`) และอัปโหลดข้อมูลดิบลงใน `01_raw_processed/`:
+- **URL เริ่มต้นที่ฝังไว้ในโปรเจคแล้ว:** `https://drive.google.com/drive/u/0/folders/1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0` *(เปลี่ยนเป็น URL/Folder ID อื่นได้ตลอดใน Cell 1 ของ Colab)*
+- **โครงสร้างโฟลเดอร์มาตรฐานใต้ Shared Drive:**
 
 ```text
-ATFlower_Shared_Workspace/              <-- คัดลอก URL หรือ Folder ID ของโฟลเดอร์นี้!
-├── 01_raw_processed/                   <-- อัปโหลด 10 โฟลเดอร์จาก data/processed/ วางตรงนี้
-│   ├── 1_ marigold_good/
-│   ├── 2_ marigold_bad/
-│   ├── ...
-│   └── 10_ pansy_bad/
-├── 02_prepared_dataset/                <-- Pipeline สร้างให้อัตโนมัติ (data.yaml + hailo_calib/)
-├── 03_runs/                            <-- Pipeline บันทึก weights (best.pt / last.pt) อัตโนมัติ
-├── 04_exports/                         <-- Pipeline บันทึก .onnx + .hef ทั้ง 3 เวอร์ชันอัตโนมัติ
-├── 05_reports/                         <-- ตารางเทียบ 3 เวอร์ชัน & กราฟ MAE/mAP
+Shared Google Drive Folder (1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0)/
+├── 01_raw_processed/                  <-- อัปโหลด 10 โฟลเดอร์ Label Studio วางตรงนี้ (มีหรือไม่มีช่องว่างก็ได้)
+├── 02_prepared_dataset/               <-- Pipeline สร้างอัตโนมัติ (data.yaml + train ที่ปรับสมดุลแล้ว + hailo_calib/ + diagnostics/)
+├── 03_runs/
+│   ├── _TEAM_EXPERIMENTS_LEDGER.csv   <-- ทะเบียนกลางบันทึกอัตโนมัติว่าใครรันรอบไหน เมื่อไหร่ โมเดลไหนชนะ
+│   └── exp_<timestamp>_<scale>_<hw>_<user>_<hash6>/
+│       ├── yolov8/weights/atflower_yolov8s_<exp_id>_best.pt
+│       ├── yolo11/weights/atflower_yolo11s_<exp_id>_best.pt
+│       └── yolo26/weights/atflower_yolo26s_<exp_id>_best.pt
+├── 04_exports/
+│   └── <exp_id>/                      <-- เก็บไฟล์ .onnx + .hef + .alls + metadata.yaml + deployment_manifest.json
+├── 05_reports/
+│   └── <exp_id>/                      <-- ตารางเทียบ 3 รุ่น, กราฟ MAE/mAP, กราฟ pretrain_diagnostics/, และ debug.log
 └── 99_tools/
-    └── hailo_wheels/                   <-- (ถ้าต้องการคอมไพล์ .hef บน Colab) วาง hailo_dataflow_compiler-*.whl ตรงนี้
+    └── hailo_wheels/                  <-- วางไฟล์ hailo_dataflow_compiler-*.whl ครั้งเดียวใช้ได้ทั้งทีม
 ```
 
 ---
 
-## 2. วิธีแชร์โฟลเดอร์ให้เพื่อนร่วมทีมผ่าน Gmail และหา `Folder ID`
+## 2. การแชร์สิทธิ์ให้เพื่อนร่วมทีมผ่าน Gmail
 
-1. คลิกขวาที่โฟลเดอร์ `ATFlower_Shared_Workspace` บน Google Drive -> เลือก **Share (แชร์)**
-2. ช่อง **Add people and groups** พิมพ์อีเมล **Gmail** ของเพื่อนร่วมทีม:
-   - เลือกสิทธิ์ **Editor** สำหรับผู้ที่ต้องรันเทรน / เตรียมข้อมูล / Export โมเดล
-   - เลือกสิทธิ์ **Viewer** สำหรับผู้ที่เปิดดูรายงานหรือเปิด Gradio UI ทดสอบโมเดลอย่างเดียว
-   - คงค่า General access เป็น **Restricted** (เพื่อความปลอดภัยของข้อมูลลูกค้า)
-3. กด **Copy link** จะได้ URL รูปแบบ:
-   ```text
-   https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz123456?usp=sharing
-   ```
-   *(ส่วน `1AbCdEfGhIjKlMnOpQrStUvWxYz123456` คือ **Folder ID** — คุณสามารถวางทั้ง URL เต็มหรือเฉพาะ Folder ID ลงใน Colab ได้ทั้งคู่!)*
+1. เจ้าของโฟลเดอร์คลิกขวาที่โฟลเดอร์แชร์ -> **Share** -> เพิ่มอีเมล **Gmail** ของเพื่อนร่วมทีม (คงสถานะ **Restricted**):
+   - **Editor**: สำหรับคนที่จะรัน Prepare / Train / Export บน Colab
+   - **Viewer**: สำหรับคนที่จะเปิด Gradio UI ทดสอบโมเดลอย่างเดียว
+2. เพื่อนร่วมทีม **ไม่ต้องสร้าง Shortcut เอง**: เมื่อรันหมวด 3 ใน Colab ระบบ `drive_resolver.py` จะขอสิทธิ์ Google Auth 1 ครั้ง แล้วสร้าง Shortcut เข้า `MyDrive` และ Mount ผ่าน `/content/drive/MyDrive/.shortcut-targets-by-id/<FOLDER_ID>` ให้โดยอัตโนมัติ!
 
 ---
 
-## 3. วิธีรันเทรน 3 เวอร์ชัน + Export `.onnx` & `.hef` บน Colab
+## 3. ขั้นตอนรันเทรน 3 เวอร์ชัน + Export `.onnx` & `.hef` (Notebook 01)
 
-1. เปิดไฟล์ `notebooks/01_atflower_train_eval_export.ipynb` บน Google Colab (เลือก Runtime -> Change runtime type -> **T4 GPU / L4 GPU / A100**)
-2. ใน **Cell 1** กรอก:
-   - `GITHUB_REPO_URL`: ลิงก์ GitHub Repo ของทีม
-   - `DRIVE_FOLDER_URL_OR_ID`: วาง URL หรือ `Folder ID` ที่แชร์ทาง Gmail
-   - `EXPERIMENT_ID`: เช่น `flower_count_v1`
-   - `TARGET_HW_ARCH`: `hailo8` (26 TOPS) หรือ `hailo8l` (13 TOPS)
-3. กดรันทีละ Cell (Cell 1 -> Cell 7):
-   - **Cell 3 (`resolve_shared_drive_root`)**:
-     - หากคุณเป็น **เจ้าของโฟลเดอร์** ระบบจะหา path จริงใน `MyDrive` ให้โดยอัตโนมัติ
-     - หากคุณเป็น **เพื่อนร่วมทีมที่ได้รับแชร์ผ่าน Gmail** ระบบจะขอสิทธิ์ Google auth 1 ครั้ง แล้วสร้าง Shortcut (`atflower_shared_workspace`) เข้า `MyDrive` ของคุณและ Mount ผ่าน `/content/drive/MyDrive/.shortcut-targets-by-id/<FOLDER_ID>` ให้อัตโนมัติ!
-   - **กรณี Colab ตัดการเชื่อมต่อกลางคัน**: แค่เปิด Runtime ใหม่แล้วรัน Cell 1–5 ซ้ำ ระบบจะ **ข้ามเวอร์ชันที่เทรนเสร็จแล้ว** และ **Resume จาก `last.pt`** ต่อทันที!
+คลิกเปิดได้ทันที (Public Repo ไม่ต้องใส่ Token):
+- https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/01_atflower_train_eval_export.ipynb
+
+1. เปิด **Runtime -> Change runtime type -> T4 GPU** (หรือ L4 / A100)
+2. เปิดแถบ **สารบัญ (Table of Contents)** ด้านซ้ายของ Colab เพื่อดูครบทั้ง **8 หมวด**
+3. ใน **หมวด 1** พิมพ์ชื่อเล่นใน `OPERATOR_NAME` (ส่วนค่าอื่นเช่น `DRIVE_FOLDER_URL_OR_ID`, `EXPERIMENT_ID_MODE="auto_new"`, `OFFLINE_BALANCE_MODE="auto"`, `AUGMENT_PRESET="auto"` ตั้งค่าที่เหมาะสมไว้ให้หมดแล้ว!)
+4. รันเรียง **หมวด 1 -> หมวด 5** แล้ว **ตรวจกราฟวิเคราะห์ทั้ง 4 ชุดและ Health Scorecard 8 ข้อในหมวด 5** ให้มั่นใจว่าไม่มี `FAIL`
+5. รัน **หมวด 6 (Train) -> หมวด 7 (Evaluate) -> หมวด 8 (Export `.onnx` & `.hef`)**
+
+### กรณีพิเศษที่พบบ่อย
+- **Colab ตัดการเชื่อมต่อกลางคัน:** เปิด Runtime ใหม่ -> เปลี่ยน `EXPERIMENT_ID_MODE = "resume_latest"` ในหมวด 1 -> กดรันหมวด 1–6 ซ้ำ ระบบจะข้ามรุ่นที่เทรนเสร็จแล้วและ **Resume ต่อจาก `last.pt`** ทันที!
+- **ต้องการดู Debug Logs เชิงลึก:** เปลี่ยน `LOG_LEVEL = "DEBUG"` ในหมวด 1 (หรือเปิดอ่านไฟล์ `05_reports/<exp_id>/atflower_<exp_id>_debug.log` บน Drive ซึ่งเก็บระดับ `DEBUG` ไว้ให้เสมอแม้หน้าจอจะเป็น `INFO`)
+- **อัปโหลดภาพเพิ่มใน `01_raw_processed/`:** ติ๊ก `FORCE_REPREPARE = True` ในหมวด 1 เพื่อให้ระบบคำนวณ Auto-Augment และสร้างชุด `02_prepared_dataset/` ใหม่
 
 ---
 
-## 4. วิธีเปิด Gradio Inspection UI บน Colab
+## 4. ขั้นตอนเปิด Gradio Inspection UI (Notebook 02)
 
-1. เปิดไฟล์ `notebooks/02_atflower_gradio_ui.ipynb` บน Google Colab
-2. วาง `GITHUB_REPO_URL`, `DRIVE_FOLDER_URL_OR_ID` และ `EXPERIMENT_ID`
-3. รัน Cell 1–3 -> จะได้ลิงก์ **`https://xxxx.gradio.live`** เพื่อเปิดทดสอบผ่านเว็บเบราว์เซอร์ (รองรับทั้งอัปโหลดภาพ, อัปโหลดวิดีโอ, เปิดกล้อง Webcam, และเทียบ 3 โมเดลพร้อมกัน)
+คลิกเปิดได้ทันที:
+- https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/02_atflower_gradio_ui.ipynb
+
+1. ปล่อย `EXPERIMENT_ID = "LATEST"` เพื่อดึงรอบล่าสุดอัตโนมัติ (หรือดูชื่อรอบเก่าจากตาราง `_TEAM_EXPERIMENTS_LEDGER.csv` ในหมวด 2)
+2. รันเรียง **หมวด 1 -> หมวด 4** -> กดลิงก์ **`https://xxxx.gradio.live`** เพื่อทดสอบทั้ง 4 แท็บ (Image/Batch, Configurable Video/RTSP, Webcam, และ 3-Model Side-by-Side)

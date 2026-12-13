@@ -85,3 +85,25 @@
     - Hailo HEF: `atflower_<variant>_<exp_id>_img640_<hw_arch>.hef`
     - Benchmark: `atflower_benchmark_<exp_id>.csv` และ `.png`
   - **ทะเบียนกลางของทีม**: ระบบบันทึกทุกการรันลง `03_runs/_TEAM_EXPERIMENTS_LEDGER.csv` อัตโนมัติ ห้ามลบทิ้งด้วยมือ
+
+---
+
+## Rule 8: Quality-Safe Auto-Adaptive Augmentation & Pre-Training Health Gate
+
+- **Train-Only Post-Split Rule (Zero Leakage)**: การทำ Offline Augmentation (Layer 2) ต้องเกิด **หลังแบ่ง `train / val / test` และทำเฉพาะ `train` split เท่านั้น** ห้ามแตะต้อง `val` หรือ `test` เด็ดขาด
+- **Good vs Bad Color Protection**: งานคัดแยกดอกไม้ `*_good` กับ `*_bad` อาศัยสีกลีบและรอยช้ำเป็นสำคัญ จึงบังคับล็อก **`hsv_h <= 0.008`**, **`hsv_s <= 0.30`**, **`erasing <= 0.15`** และใช้สมมาตร **$D_4$ แท้ (90°/180°/270° + H/V Flip)** เพื่อไม่ให้กรอบ Bounding Box บวมหรือสีเพี้ยนข้ามคลาส
+- **Data-Driven Auto Calculation**: ค่าเริ่มต้นต้องเป็น `offline_augment.mode = "auto"` และ `training.augment_preset = "auto"` เพื่อให้ระบบคำนวณ `target_min_per_class` และ Preset จากสถิติจริงของชุดข้อมูล และล็อกค่าที่คำนวณได้ลง `split_manifest.json` + `dataset_sha256` ให้ `YOLOv8`, `YOLO11`, `YOLO26` ใช้เหมือนกัน 100%
+- **Mandatory Pre-Training Health Gate**: ก่อนเริ่มเทรนบน Colab ทุกครั้ง ต้องตรวจสอบ **8-Point Health Scorecard** และกราฟวิเคราะห์ทั้ง 4 ชุดในหมวด 5 ของ Notebook (โดยเฉพาะ `augment_preview_grid.png`)
+
+---
+
+## Rule 9: Living Documentation, Colab TOC Standard & GitHub Sync
+
+- **Code & Docs Always in Sync**: ทุกครั้งที่มีการเพิ่มฟีเจอร์ ปรับค่าเริ่มต้น หรือเพิ่มเทคนิคใหม่ในโค้ด **ต้องอัปเดตเอกสารบน GitHub (`README.md`, `docs/*.md`, `PROJECT_RULES.md`, `AGENTS.md`)** ให้ตรงกับโค้ดจริงก่อน `git commit` & `git push` เสมอ
+- **Colab Table of Contents (สารบัญ) Standard**: ทุกไฟล์ `.ipynb` ใน `notebooks/` ต้องแบ่งหมวดหมู่ด้วย Markdown Heading `## 1. ...`, `## 2. ...` อย่างเป็นระบบ (เพื่อให้แถบสารบัญด้านซ้ายของ Google Colab แสดงครบทุกขั้นตอน) พร้อมกล่องอธิบายภาษาไทยก่อนทุก Code Cell
+- **Pre-Push Verification Gate**: ก่อน Push ขึ้น GitHub ต้องรันครบทั้ง 3 คำสั่งและผ่าน 100%:
+  ```bash
+  .venv/bin/ruff check --select F,B src/ tests/ scripts/ edge_rpi5/
+  .venv/bin/pytest -v tests/
+  python3 scripts/check_repo_hygiene.py
+  ```

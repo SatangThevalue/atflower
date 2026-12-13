@@ -28,11 +28,21 @@ dataset:
     val: 0.20
     test: 0.10
   hailo_calib_samples: 256                # Stratified across all 10 classes for Hailo INT8 quantization
+  offline_augment:
+    mode: "auto"                          # "auto" (data-driven!) | "off" | "custom"
+    custom_target_per_class: 150          # Used only when mode == "custom"
+    max_aug_per_image: 6                  # Anti-overfit cap per original image (D4 has 7 symmetries)
+    enable_d4_geometry: true              # Exact 90/180/270 deg rotations + H/V flips (Lossless tight bbox!)
+    enable_safe_lighting: true            # Quality-safe Brightness/Contrast/Shadow/Noise (NO Hue shift!)
+    brightness_delta: 0.15
+    contrast_delta: 0.15
+    noise_std: 4.0
+    save_preview_grid: true               # Generates augment_preview_grid.png for visual QA before training
 
 training:
   imgsz: 640                              # Optimal static shape for Hailo-8/8L NPU (avg flower ~104x93px at 640)
-  epochs: 100
-  patience: 25
+  epochs: 120                             # Extra epochs for strong augmentation convergence
+  patience: 30
   batch: -1                               # AutoBatch for Colab T4/L4/A100 (or set explicit integer e.g. 16)
   workers: 4
   optimizer: "auto"
@@ -41,15 +51,23 @@ training:
   max_det: 300                            # Max observed flowers/image = 23; 300 gives huge headroom
   save_period: 10                         # Sync periodic checkpoints back to Shared Google Drive
   device: "auto"                          # "auto" (CUDA if available else CPU) | "0" | "cpu"
+  augment_preset: "auto"                  # "auto" | "flower_strong_safe" | "flower_balanced" | "minimal" | "custom"
   augment:
+    # Used when augment_preset == "custom" (otherwise auto/preset overrides safely for Good vs Bad flowers)
+    degrees: 30.0
+    translate: 0.12
+    scale: 0.50
+    shear: 2.0
+    perspective: 0.0003
+    fliplr: 0.50
+    flipud: 0.50
     mosaic: 1.0
-    close_mosaic: 10
-    hsv_h: 0.015
-    hsv_s: 0.6
-    hsv_v: 0.4
-    fliplr: 0.5
-    flipud: 0.2
-    scale: 0.5
+    close_mosaic: 15
+    mixup: 0.10
+    erasing: 0.15
+    hsv_h: 0.008                          # [Rule 8] Keep <= 0.008 to preserve fresh (good) vs bruised/wilted (bad) colors
+    hsv_s: 0.30                           # [Rule 8] Keep <= 0.30 to prevent good/bad saturation confusion
+    hsv_v: 0.35
 
 evaluation:
   conf_sweep: [0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.60, 0.70]
