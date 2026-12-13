@@ -9,6 +9,11 @@ project:
   seed: 42
   strict_dataset_hash_match: true    # Rule: Reject training if dataset_sha256 mismatches across versions
 
+logging:
+  level: "INFO"                      # "INFO" (clean Colab output) | "DEBUG" (full diagnostic trace) | "WARNING"
+  save_debug_log: true               # Always capture DEBUG trace to log file when running on Colab
+  quiet_third_party: true            # Suppress noisy PIL/matplotlib/urllib3/httpx debug spam
+
 dataset:
   classes_file: "./configs/classes.txt"   # AUTHORITATIVE 10-class file (IDs 0..9) — DO NOT OVERRIDE INLINE
   input_dir: "./data/processed"           # Unpacked Label Studio multi-folder root (non-destructive source)

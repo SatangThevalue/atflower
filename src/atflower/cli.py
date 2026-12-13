@@ -14,6 +14,7 @@ from atflower.config import (
     load_pipeline_config,
     resolve_project_path,
 )
+from atflower.logging_utils import setup_logging
 
 
 def _resolve_drive_paths(drive_root: Path | None, drive_cfg_path: Path) -> DriveWorkspacePaths | None:
@@ -32,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--models", type=Path, default=Path("configs/models.yaml"), help="Path to models.yaml")
     parser.add_argument("--drive-config", type=Path, default=Path("configs/colab_drive.yaml"), help="Path to colab_drive.yaml")
     parser.add_argument("--drive-root", type=Path, default=None, help="Mounted Shared Google Drive workspace root")
+    parser.add_argument("--log-level", type=str, default=None, choices=["DEBUG", "INFO", "WARNING", "ERROR"], help="Override logging verbosity (default from pipeline.yaml)")
+    parser.add_argument("--log-file", type=Path, default=None, help="Optional file path to save full DEBUG log")
 
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -67,6 +70,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     pipeline_cfg = load_pipeline_config(args.config)
+    setup_logging(
+        level=args.log_level or pipeline_cfg.logging.level,
+        log_file=args.log_file,
+        quiet_third_party=pipeline_cfg.logging.quiet_third_party,
+    )
     drive_paths = _resolve_drive_paths(args.drive_root, args.drive_config)
     exp_id = pipeline_cfg.project.experiment_id
 

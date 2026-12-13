@@ -1,5 +1,9 @@
 # ATFlower — Unified Multi-YOLO (`YOLOv8`, `YOLO11`, `YOLO26`) Training, Hailo Export & Gradio Inspection Platform
 
+[![Open Train & Export in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/01_atflower_train_eval_export.ipynb) **Notebook 01: Train 3 YOLO + Eval + Export `.onnx` & `.hef`**
+
+[![Open Gradio UI in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/02_atflower_gradio_ui.ipynb) **Notebook 02: Launch Gradio Inspection UI**
+
 แพลตฟอร์มครบวงจรสำหรับเทรน ประเมินผล แปลงโมเดล (`.onnx` & `.hef`) และตรวจสอบการนับคุณภาพดอกไม้ 10 คลาส ด้วย **YOLO 3 เวอร์ชัน (`YOLOv8`, `YOLO11`, `YOLO26`)** บน **Pipeline เดียวกันและ Dataset เดียวกัน** เพื่อนำไปใช้งานจริงบน **Raspberry Pi 5 + AI HAT+ (Hailo NPU)**
 
 ---

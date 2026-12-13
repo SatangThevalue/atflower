@@ -102,6 +102,12 @@ class ProjectConfig(BaseModel):
     strict_dataset_hash_match: bool = True
 
 
+class LoggingConfig(BaseModel):
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    save_debug_log: bool = True
+    quiet_third_party: bool = True
+
+
 class SplitRatios(BaseModel):
     train: float = 0.70
     val: float = 0.20
@@ -210,6 +216,7 @@ class ExportConfig(BaseModel):
 
 class PipelineConfig(BaseModel):
     project: ProjectConfig = Field(default_factory=ProjectConfig)
+    logging: LoggingConfig = Field(default_factory=LoggingConfig)
     dataset: DatasetConfig = Field(default_factory=DatasetConfig)
     training: TrainingConfig = Field(default_factory=TrainingConfig)
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
@@ -258,6 +265,16 @@ class ModelsRegistryConfig(BaseModel):
 
     def enabled_models(self) -> list[ModelSpec]:
         return [m for m in self.models if m.enabled]
+
+    def with_scale(self, scale: Literal["n", "s", "m", "l", "x"]) -> "ModelsRegistryConfig":
+        """Return a copy of the registry with all model weights switched to the chosen scale (n/s/m/l/x)."""
+        scale_re = re.compile(r"^(yolo(?:v8|11|26))[nsmlx](\.pt)$")
+        updated: list[ModelSpec] = []
+        for m in self.models:
+            new_w = scale_re.sub(rf"\g<1>{scale}\g<2>", m.weights)
+            new_name = re.sub(r"(YOLO(?:v8|11|26))[nsmlx]\b", rf"\g<1>{scale}", m.display_name)
+            updated.append(m.model_copy(update={"weights": new_w, "display_name": new_name}))
+        return ModelsRegistryConfig(models=updated)
 
 
 class DriveFoldersConfig(BaseModel):

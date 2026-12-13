@@ -15,6 +15,9 @@ from atflower.config import (
 )
 from atflower.evaluation.counting import ImagePredictionRecord, run_confidence_sweep
 from atflower.evaluation.reporting import write_comparison_reports
+from atflower.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 
 def _load_ground_truth_class_ids(label_path: Path) -> list[int]:
@@ -116,10 +119,10 @@ def evaluate_all_versions(
     for spec in models_cfg.enabled_models():
         best_pt = exp_runs_dir / spec.key / "weights" / "best.pt"
         if not best_pt.exists():
-            print(f"[ATFlower Eval] Skipping '{spec.key}' — missing weights at {best_pt}")
+            logger.warning("Skipping '%s' — missing weights at %s", spec.key, best_pt)
             continue
 
-        print(f"[ATFlower Eval] Evaluating '{spec.display_name}' on {len(test_images)} test images...")
+        logger.info("Evaluating '%s' on %d test images...", spec.display_name, len(test_images))
         model = YOLO(str(best_pt))
 
         # 1. Standard Ultralytics detection metrics on locked `test` split

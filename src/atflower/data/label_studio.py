@@ -22,6 +22,9 @@ from typing import Any
 from PIL import Image
 
 from atflower.config import ClassRegistry
+from atflower.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
@@ -150,6 +153,7 @@ def ingest_label_studio_exports(
 ) -> tuple[list[SampleRecord], IngestionStats]:
     """Scan all Label Studio folders, strictly remap class IDs to `registry`, and validate boxes."""
     folders = discover_label_studio_folders(input_dir)
+    logger.info("Discovered %d Label Studio folder(s) under %s", len(folders), input_dir)
     records: list[SampleRecord] = []
     corrupt_images: list[dict[str, str]] = []
     missing_label_files: list[str] = []
@@ -166,6 +170,9 @@ def ingest_label_studio_exports(
         )
         if folder_remaps:
             remapped_events[folder.name] = folder_remaps
+            logger.info("Class remap applied for '%s': %s", folder.name, folder_remaps)
+        else:
+            logger.debug("Folder '%s' class IDs match authoritative classes.txt directly", folder.name)
 
         images_dir = folder / "images"
         labels_dir = folder / "labels"

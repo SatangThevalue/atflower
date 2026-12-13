@@ -28,6 +28,9 @@ from atflower.config import (
 )
 from atflower.export.hef_exporter import compile_model_to_hef
 from atflower.export.onnx_exporter import export_model_to_onnx
+from atflower.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 
 def _load_calibrated_thresholds(reports_exp_dir: Path) -> dict[str, dict[str, float]]:
@@ -158,13 +161,13 @@ def export_all_versions(
     for spec in models_cfg.enabled_models():
         best_pt = exp_runs_dir / spec.key / "weights" / "best.pt"
         if not best_pt.exists():
-            print(f"[ATFlower Export] Skipping '{spec.key}' — missing trained weights at {best_pt}")
+            logger.warning("Skipping '%s' — missing trained weights at %s", spec.key, best_pt)
             continue
 
         model_out_dir = exp_exports_dir / spec.key
         model_out_dir.mkdir(parents=True, exist_ok=True)
 
-        print(f"[ATFlower Export] Exporting '{spec.display_name}' -> ONNX...")
+        logger.info("Exporting '%s' -> static ONNX...", spec.display_name)
         onnx_res = export_model_to_onnx(
             weights_pt=best_pt,
             output_dir=model_out_dir,
@@ -173,7 +176,7 @@ def export_all_versions(
             sample_images=test_images,
         )
 
-        print(f"[ATFlower Export] Compiling '{spec.display_name}' -> Hailo .hef ({pipeline_cfg.export.target_hw_arch})...")
+        logger.info("Compiling '%s' -> Hailo .hef (%s)...", spec.display_name, pipeline_cfg.export.target_hw_arch)
         hef_res = compile_model_to_hef(
             weights_pt=best_pt,
             onnx_path=onnx_res.onnx_path,

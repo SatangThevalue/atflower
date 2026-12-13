@@ -88,3 +88,33 @@ def test_repo_hygiene_blocks_binaries_and_secrets(repo_root: Path, tmp_path: Pat
     assert "[FORBIDDEN_DIR] data/sample.txt" in joined
     assert "[SECRET_FILE] .env" in joined
     assert "[SECRET_TOKEN] .env" in joined
+
+
+def test_logging_level_controls_debug_output(tmp_path: Path, capsys) -> None:
+    from atflower.logging_utils import get_logger, setup_logging
+
+    log_file = tmp_path / "debug.log"
+
+    # Default INFO level must NOT emit DEBUG noise to stdout, while file still captures DEBUG
+    setup_logging(level="INFO", log_file=log_file)
+    log = get_logger("atflower.test_mod")
+    log.debug("hidden_debug_msg")
+    log.info("visible_info_msg")
+    captured = capsys.readouterr()
+    assert "hidden_debug_msg" not in captured.out
+    assert "visible_info_msg" in captured.out
+    assert "hidden_debug_msg" in log_file.read_text(encoding="utf-8")
+
+    # Switching to DEBUG emits DEBUG messages cleanly to stdout
+    setup_logging(level="DEBUG")
+    log.debug("now_visible_debug_msg")
+    captured2 = capsys.readouterr()
+    assert "now_visible_debug_msg" in captured2.out
+
+
+def test_models_registry_with_scale(repo_root: Path) -> None:
+    m_cfg = load_models_config(repo_root / "configs" / "models.yaml")
+    nano = m_cfg.with_scale("n")
+    assert [m.weights for m in nano.enabled_models()] == ["yolov8n.pt", "yolo11n.pt", "yolo26n.pt"]
+    medium = m_cfg.with_scale("m")
+    assert [m.weights for m in medium.enabled_models()] == ["yolov8m.pt", "yolo11m.pt", "yolo26m.pt"]

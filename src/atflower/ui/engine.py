@@ -12,7 +12,10 @@ from typing import Any
 import numpy as np
 
 from atflower.config import ClassRegistry, load_class_registry
+from atflower.logging_utils import get_logger
 from atflower.ui.visualizer import DetectionItem, ROIBox, filter_detections_by_roi_and_class
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -146,6 +149,7 @@ class ATFlowerInferenceEngine:
                     )
 
         self.discovered_models = discovered
+        logger.debug("Discovered %d model(s) for Gradio UI: %s", len(discovered), list(discovered.keys()))
         return discovered
 
     def list_model_labels(self) -> list[str]:

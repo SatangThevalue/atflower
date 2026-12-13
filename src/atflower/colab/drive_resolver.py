@@ -21,6 +21,9 @@ from pathlib import Path
 from typing import Any
 
 from atflower.config import ColabDriveConfig, load_colab_drive_config
+from atflower.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 _FOLDER_URL_PATTERNS = [
     re.compile(r"/folders/([a-zA-Z0-9_-]{10,})"),
@@ -54,8 +57,11 @@ class DriveWorkspacePaths:
 def extract_folder_id(url_or_id: str) -> str:
     """Extract a Google Drive Folder ID from a shared URL or raw folder ID string."""
     value = (url_or_id or "").strip()
-    if not value:
-        raise ValueError("Google Drive folder URL or Folder ID cannot be empty.")
+    if not value or "YOUR_FOLDER_ID" in value:
+        raise ValueError(
+            "กรุณาวางลิงก์ Shared Google Drive หรือ Folder ID จริงในช่อง DRIVE_FOLDER_URL_OR_ID "
+            "(เช่น https://drive.google.com/drive/folders/1AbC...xyz?usp=sharing)"
+        )
 
     for pattern in _FOLDER_URL_PATTERNS:
         match = pattern.search(value)
@@ -220,13 +226,16 @@ def resolve_shared_drive_root(
     # Local path passthrough (for local PC testing or pre-mounted custom path)
     local_candidate = Path(url_or_id).expanduser()
     if local_candidate.exists() and local_candidate.is_dir():
+        logger.info("Using local directory as workspace root: %s", local_candidate)
         return init_drive_workspace_layout(local_candidate, cfg, create_dirs=True)
 
     folder_id = extract_folder_id(url_or_id)
+    logger.debug("Extracted Google Drive Folder ID: %s (mount_point=%s)", folder_id, effective_mount)
 
     # Tier 1A: Check already-mounted shortcut target path (works in Colab & unit tests)
     shortcut_path = _shortcut_mount_path(effective_mount, folder_id)
     if shortcut_path.exists():
+        logger.info("Resolved Drive workspace via mounted shortcut target: %s", shortcut_path)
         return init_drive_workspace_layout(shortcut_path, cfg, create_dirs=True)
 
     if not _is_colab_runtime():
@@ -265,6 +274,7 @@ def resolve_shared_drive_root(
     # Check if current user is the Owner (folder sits directly in their MyDrive/Shareddrives)
     owner_path = _resolve_owner_path_via_api(service, folder_id, effective_mount)
     if owner_path is not None:
+        logger.info("Resolved Drive workspace as folder owner: %s", owner_path)
         return init_drive_workspace_layout(owner_path, cfg, create_dirs=True)
 
     # Teammate via Gmail "Shared with me": create a Drive shortcut in MyDrive & refresh mount
@@ -275,7 +285,9 @@ def resolve_shared_drive_root(
             "'My Drive', or set auto_create_shortcut=True."
         )
 
-    _ensure_drive_shortcut(service, folder_id, effective_shortcut)
+    logger.info("Creating Drive shortcut '%s' for shared Folder ID %s...", effective_shortcut, folder_id)
+    shortcut_id = _ensure_drive_shortcut(service, folder_id, effective_shortcut)
+    logger.debug("Shortcut ready (id=%s); remounting %s", shortcut_id, effective_mount)
     _mount_colab_drive(effective_mount, force_remount=True)
 
     deadline = time.time() + max(1, wait_seconds)

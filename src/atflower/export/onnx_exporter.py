@@ -12,6 +12,9 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from atflower.config import ExportConfig, ModelSpec
+from atflower.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,7 @@ def export_model_to_onnx(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     kwargs = build_onnx_export_kwargs(export_cfg, model_spec)
+    logger.debug("ONNX export kwargs for %s: %s", model_spec.key, kwargs)
 
     model = YOLO(str(weights_pt))
     exported_file = Path(model.export(**kwargs))

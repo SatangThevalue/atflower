@@ -26,12 +26,15 @@ from atflower.config import (
     load_class_registry,
     resolve_project_path,
 )
+from atflower.logging_utils import get_logger
 from atflower.training.drive_sync import (
     read_run_state,
     stage_dataset_to_local_ssd,
     sync_directory,
     write_run_state,
 )
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -227,7 +230,7 @@ def train_all_versions(
             and prev_state.get("dataset_sha256") == dataset_sha256
             and best_pt.exists()
         ):
-            print(f"[ATFlower Train] Skipping '{spec.key}' — already completed on identical dataset_sha256.")
+            logger.info("Skipping '%s' — already completed on identical dataset_sha256.", spec.key)
             summaries.append(
                 ModelTrainSummary(
                     model_key=spec.key,
@@ -265,9 +268,11 @@ def train_all_versions(
             },
         )
 
-        print(
-            f"[ATFlower Train] Starting '{spec.display_name}' ({spec.weights}) "
-            f"{'[RESUMING]' if can_resume else '[FRESH]'}..."
+        logger.info(
+            "Starting '%s' (%s) %s...",
+            spec.display_name,
+            spec.weights,
+            "[RESUMING]" if can_resume else "[FRESH]",
         )
         kwargs = build_train_kwargs(
             pipeline_cfg=pipeline_cfg,
@@ -278,6 +283,7 @@ def train_all_versions(
         )
         if epochs_override is not None:
             kwargs["epochs"] = epochs_override
+        logger.debug("Ultralytics train kwargs for %s: %s", spec.key, kwargs)
 
         if can_resume:
             resume_ckpt = local_model_dir / "weights" / "last.pt"

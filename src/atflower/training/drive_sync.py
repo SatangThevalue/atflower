@@ -8,6 +8,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from atflower.logging_utils import get_logger
+
+logger = get_logger(__name__)
+
 
 def stage_dataset_to_local_ssd(
     prepared_dataset_dir: Path,
@@ -32,12 +36,15 @@ def stage_dataset_to_local_ssd(
         and dst_manifest.exists()
         and _read_dataset_sha(src_manifest) == _read_dataset_sha(dst_manifest)
     ):
+        logger.info("Local SSD dataset cache hit (dataset_sha256 matched): %s", dst)
         return dst
 
+    logger.info("Staging prepared dataset to fast local SSD: %s -> %s", src, dst)
     if dst.exists():
         shutil.rmtree(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src, dst)
+    logger.debug("Dataset staging completed: %s", dst)
     return dst
 
 

@@ -29,6 +29,9 @@ from atflower.config import (
 from atflower.data.calibration import export_hailo_calibration_set
 from atflower.data.label_studio import SampleRecord, ingest_label_studio_exports
 from atflower.data.validator import validate_and_clean_records
+from atflower.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -184,6 +187,15 @@ def prepare_dataset(
         seed=pipeline_cfg.project.seed,
     )
     dataset_sha256 = _compute_dataset_sha256(splits, registry)
+    logger.info(
+        "Dataset prepared summary: scanned=%d clean=%d dups_dropped=%d micro_filtered=%d split=%s sha256=%s",
+        validated.qa_report["images_scanned"],
+        validated.qa_report["images_after_cleaning"],
+        validated.qa_report["duplicate_images_dropped"],
+        validated.qa_report["micro_boxes_filtered_count"],
+        {k: len(v) for k, v in splits.items()},
+        dataset_sha256[:12],
+    )
 
     resolved_prepared.mkdir(parents=True, exist_ok=True)
     qa_report_path = resolved_prepared / "qa_report.json"

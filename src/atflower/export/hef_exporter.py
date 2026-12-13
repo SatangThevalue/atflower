@@ -23,6 +23,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from atflower.config import ExportConfig, ModelSpec
+from atflower.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -82,12 +85,13 @@ def _resolve_dfc_python(
     if wheel is not None:
         installer = repo_root / "scripts" / "install_hailo_dfc_venv.sh"
         if installer.exists():
-            print(f"[ATFlower HEF] Bootstrapping isolated Hailo DFC venv from {wheel.name}...")
+            logger.info("Bootstrapping isolated Hailo DFC venv from %s...", wheel.name)
             res = subprocess.run(
                 ["bash", str(installer), str(wheel), export_cfg.hailo_dfc_venv],
                 capture_output=True,
                 text=True,
             )
+            logger.debug("Hailo DFC installer rc=%d stdout=%s", res.returncode, res.stdout[-400:])
             if res.returncode == 0 and venv_python.exists() and _can_import_hailo(venv_python):
                 return venv_python, f"bootstrapped venv from {wheel.name}"
             return None, f"Failed bootstrapping Hailo DFC venv: {res.stderr[-500:]}"
