@@ -16,7 +16,7 @@ from atflower.config import (
 from atflower.evaluation.counting import ImagePredictionRecord, run_confidence_sweep
 from atflower.evaluation.reporting import write_comparison_reports
 from atflower.logging_utils import get_logger
-from atflower.training.drive_sync import stage_dataset_to_local_ssd
+from atflower.training.drive_sync import ensure_data_yaml_path, stage_dataset_to_local_ssd
 
 logger = get_logger(__name__)
 
@@ -92,7 +92,7 @@ def evaluate_all_versions(
     resolved_classes = resolve_project_path(pipeline_cfg.dataset.classes_file, base_dir)
     registry = load_class_registry(resolved_classes)
 
-    data_yaml = resolved_prepared / "data.yaml"
+    data_yaml = ensure_data_yaml_path(resolved_prepared)
     manifest_path = resolved_prepared / "split_manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     dataset_sha256 = manifest["dataset_sha256"]

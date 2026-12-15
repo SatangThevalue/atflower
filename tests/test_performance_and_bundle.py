@@ -54,9 +54,18 @@ def test_tar_bundle_pack_unpack_and_cache_hit(
     assert (staged / "hailo_calib").is_dir()
     assert len(list((staged / "images" / "train").glob("*.jpg"))) == res.split_counts["train"]
 
-    # 3. Second call hits Local SSD cache cleanly
+    import yaml
+
+    staged_yaml = yaml.safe_load((staged / "data.yaml").read_text(encoding="utf-8"))
+    assert staged_yaml["path"] == str(staged.resolve())
+
+    # 3. Simulate stale relative `path: .` on cached Local SSD -> cache hit MUST self-heal path!
+    staged_yaml["path"] = "."
+    (staged / "data.yaml").write_text(yaml.safe_dump(staged_yaml, sort_keys=False), encoding="utf-8")
     staged_again = stage_dataset_to_local_ssd(fake_drive_prepared, staging_root)
     assert staged_again == staged
+    healed_yaml = yaml.safe_load((staged_again / "data.yaml").read_text(encoding="utf-8"))
+    assert healed_yaml["path"] == str(staged_again.resolve())
 
 
 def test_parallel_determinism_across_worker_counts(

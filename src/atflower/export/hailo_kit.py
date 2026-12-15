@@ -30,7 +30,7 @@ from atflower.export.hef_exporter import compile_model_to_hef
 from atflower.export.onnx_exporter import export_model_to_onnx
 from atflower.logging_utils import get_logger
 from atflower.naming import build_artifact_names, record_team_ledger
-from atflower.training.drive_sync import stage_dataset_to_local_ssd, sync_directory
+from atflower.training.drive_sync import ensure_data_yaml_path, stage_dataset_to_local_ssd, sync_directory
 
 logger = get_logger(__name__)
 
@@ -156,7 +156,7 @@ def export_all_versions(
     )
     exp_exports_dir.mkdir(parents=True, exist_ok=True)
 
-    data_yaml = resolved_prepared / "data.yaml"
+    data_yaml = ensure_data_yaml_path(resolved_prepared)
     calib_dir = resolved_prepared / "hailo_calib"
     test_images = sorted((resolved_prepared / "images" / "test").glob("*.jpg"))[
         : pipeline_cfg.export.parity_sample_images

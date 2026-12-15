@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from atflower.logging_utils import get_logger
 
 logger = get_logger(__name__)
@@ -78,6 +80,31 @@ def pack_prepared_bundle(
     return dst_tar
 
 
+def ensure_data_yaml_path(dataset_dir: Path) -> Path:
+    """
+    Ensure `path:` inside `data.yaml` is the exact resolved absolute path of `dataset_dir`.
+    Ultralytics 8.4+ resolves relative `path: .` against CWD / `datasets_dir` instead of
+    `data.yaml.parent`, which causes FileNotFoundError when training from another directory.
+    """
+    resolved_dir = dataset_dir.resolve()
+    yaml_path = resolved_dir / "data.yaml"
+    if not yaml_path.exists():
+        return yaml_path
+    try:
+        data = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
+        expected = str(resolved_dir)
+        if data.get("path") != expected:
+            data["path"] = expected
+            yaml_path.write_text(
+                yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+                encoding="utf-8",
+            )
+            logger.info("Updated data.yaml path -> %s", expected)
+    except Exception as exc:
+        logger.warning("Could not normalize data.yaml path in %s: %s", yaml_path, exc)
+    return yaml_path
+
+
 def stage_dataset_to_local_ssd(
     prepared_dataset_dir: Path,
     local_staging_root: Path,
@@ -93,6 +120,7 @@ def stage_dataset_to_local_ssd(
     dst = (local_staging_root / "dataset").resolve()
 
     if src == dst:
+        ensure_data_yaml_path(src)
         return src
 
     src_manifest = src / "split_manifest.json"
@@ -105,6 +133,7 @@ def stage_dataset_to_local_ssd(
         and _read_dataset_sha(src_manifest) == _read_dataset_sha(dst_manifest)
     ):
         logger.info("Local SSD dataset cache hit (dataset_sha256 matched): %s", dst)
+        ensure_data_yaml_path(dst)
         return dst
 
     t0 = time.perf_counter()
@@ -131,11 +160,13 @@ def stage_dataset_to_local_ssd(
                 shutil.copy2(f_src, dst / fname)
         if (src / "diagnostics").is_dir():
             shutil.copytree(src / "diagnostics", dst / "diagnostics", dirs_exist_ok=True)
+        ensure_data_yaml_path(dst)
         logger.info("Dataset extracted to local SSD in %.1fs -> %s", time.perf_counter() - t0, dst)
         return dst
 
     logger.info("Staging unpacked dataset to fast local SSD: %s -> %s", src, dst)
     shutil.copytree(src, dst, dirs_exist_ok=True)
+    ensure_data_yaml_path(dst)
     logger.info("Dataset staging completed in %.1fs -> %s", time.perf_counter() - t0, dst)
     return dst
 

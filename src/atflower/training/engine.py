@@ -31,6 +31,7 @@ from atflower.config import (
 from atflower.logging_utils import get_logger
 from atflower.naming import build_artifact_names, record_team_ledger
 from atflower.training.drive_sync import (
+    ensure_data_yaml_path,
     read_run_state,
     stage_dataset_to_local_ssd,
     sync_directory,
@@ -240,7 +241,7 @@ def train_all_versions(
         if local_staging_dir is not None
         else resolved_prepared
     )
-    active_data_yaml = active_dataset_dir / "data.yaml"
+    active_data_yaml = ensure_data_yaml_path(active_dataset_dir)
 
     exp_id = pipeline_cfg.project.experiment_id
     persistent_exp_dir = (

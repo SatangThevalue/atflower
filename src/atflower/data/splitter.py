@@ -307,7 +307,7 @@ def prepare_dataset(
         )
         data_yaml_path = resolved_prepared / "data.yaml"
         data_yaml_obj = {
-            "path": ".",
+            "path": str(resolved_prepared),
             "train": "images/train",
             "val": "images/val",
             "test": "images/test",
