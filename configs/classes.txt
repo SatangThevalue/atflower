@@ -1,4 +1,3 @@
-10: pansy_bad
 1: marigold_good
 2: marigold_bad
 3: dianthus_good
@@ -8,3 +7,4 @@
 7: persian_violet_good
 8: persian_violet_bad
 9: pansy_good
+10: pansy_bad

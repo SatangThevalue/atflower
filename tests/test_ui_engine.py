@@ -22,21 +22,21 @@ from atflower.ui.visualizer import (
 def test_roi_and_class_filtering_and_hud_drawing(master_classes_file: Path) -> None:
     reg = load_class_registry(master_classes_file)
     dets = [
-        DetectionItem(1, reg.id_to_name(1), 0.91, 100, 100, 160, 160),  # center (130, 130) inside ROI
-        DetectionItem(0, reg.id_to_name(0), 0.85, 10, 10, 30, 30),      # center (20, 20) outside ROI
-        DetectionItem(2, reg.id_to_name(2), 0.78, 120, 120, 180, 180),  # center (150, 150) inside ROI (bad)
+        DetectionItem(0, reg.id_to_name(0), 0.91, 100, 100, 160, 160),  # center (130, 130) inside ROI (good)
+        DetectionItem(9, reg.id_to_name(9), 0.85, 10, 10, 30, 30),      # center (20, 20) outside ROI (bad)
+        DetectionItem(1, reg.id_to_name(1), 0.78, 120, 120, 180, 180),  # center (150, 150) inside ROI (bad)
     ]
 
     roi = ROIBox(xmin_pct=25, ymin_pct=25, xmax_pct=80, ymax_pct=80)
     filtered_roi = filter_detections_by_roi_and_class(dets, width=320, height=240, roi=roi)
-    assert [d.class_id for d in filtered_roi] == [1, 2]
+    assert [d.class_id for d in filtered_roi] == [0, 1]
 
     engine = ATFlowerInferenceEngine(classes_file=master_classes_file)
     good_only = engine.resolve_class_filter("Good Only (*_good)")
     filtered_good = filter_detections_by_roi_and_class(
         dets, width=320, height=240, roi=roi, allowed_class_ids=good_only
     )
-    assert [d.class_id for d in filtered_good] == [1]
+    assert [d.class_id for d in filtered_good] == [0]
 
     blank = np.zeros((240, 320, 3), dtype=np.uint8)
     rendered = draw_detections_on_rgb(
@@ -67,8 +67,8 @@ def test_video_processor_stride_and_csv_output(master_classes_file: Path, tmp_pa
 
     def _mock_predict(_rgb: np.ndarray):
         dets = [
-            DetectionItem(1, reg.id_to_name(1), 0.9, 20, 20, 60, 60, track_id=1),
-            DetectionItem(0, reg.id_to_name(0), 0.8, 70, 30, 110, 80, track_id=2),
+            DetectionItem(0, reg.id_to_name(0), 0.9, 20, 20, 60, 60, track_id=1),
+            DetectionItem(9, reg.id_to_name(9), 0.8, 70, 30, 110, 80, track_id=2),
         ]
         return engine.summarize_detections(dets, latency_ms=8.0)
 

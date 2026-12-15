@@ -29,16 +29,18 @@ def _load_hygiene_module(repo_root: Path):
 def test_authoritative_classes_exact_order(repo_root: Path) -> None:
     reg = load_class_registry(repo_root / "configs" / "classes.txt")
     assert reg.num_classes == 10
-    assert reg.id_to_name(0) == "10: pansy_bad"
-    assert reg.id_to_name(1) == "1: marigold_good"
-    assert reg.id_to_name(2) == "2: marigold_bad"
-    assert reg.id_to_name(9) == "9: pansy_good"
+    assert reg.id_to_name(0) == "1: marigold_good"
+    assert reg.id_to_name(1) == "2: marigold_bad"
+    assert reg.id_to_name(2) == "3: dianthus_good"
+    assert reg.id_to_name(8) == "9: pansy_good"
+    assert reg.id_to_name(9) == "10: pansy_bad"
 
-    # Remap check for `1_ marigold_good` local label "0: marigold_good" -> Master ID 1
-    assert reg.resolve_label("0: marigold_good") == 1
-    assert reg.resolve_label("10: pansy_bad") == 0
-    assert reg.is_good_class(1) is True
-    assert reg.is_bad_class(0) is True
+    # Remap checks from Label Studio raw labels -> Authoritative 1..10 Master IDs (0..9)
+    assert reg.resolve_label("0: marigold_good") == 0
+    assert reg.resolve_label("10: pansy_bad") == 9
+    assert reg.is_good_class(0) is True
+    assert reg.is_bad_class(1) is True
+    assert reg.is_bad_class(9) is True
 
     with pytest.raises(ValueError, match="Unknown class label"):
         reg.resolve_label("99: unknown_rose")

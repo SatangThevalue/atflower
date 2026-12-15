@@ -3,8 +3,8 @@
 Any AI coding agent (Antigravity, Claude Code, Codex, Cursor, etc.) working in this repository **MUST strictly obey all 9 project rules** documented in `PROJECT_RULES.md`:
 
 1. **Authoritative 10-Class Schema (`configs/classes.txt` ONLY)**:
-   - Never reorder, rename, or collapse the 10 classes in `configs/classes.txt` (`0: 10: pansy_bad`, `1: 1: marigold_good`, ..., `9: 9: pansy_good`).
-   - Always remap incoming Label Studio folders through `ClassRegistry` (specifically resolving `1_ marigold_good` local ID `0` -> master ID `1`) without modifying raw files under `data/processed/`.
+   - Never reorder, rename, or collapse the 10 classes in `configs/classes.txt` (`0: 1: marigold_good`, `1: 2: marigold_bad`, ..., `8: 9: pansy_good`, `9: 10: pansy_bad`).
+   - Always remap incoming Label Studio folders through `ClassRegistry` (by class name slug, cleanly aligning Label Studio's raw alphabetical `classes.txt` where `10: pansy_bad` was local ID `0` and `1_ marigold_good` was `0: marigold_good` into Master IDs `0..9`) without modifying raw files under `data/processed/`.
 2. **Code-Only GitHub Policy**:
    - NEVER commit `/data/`, `/runs/`, `/exports/`, `/reports/`, `.venv/`, `*.pt`, `*.onnx`, `*.hef`, `*.whl`, `.env`, or files > 5 MB.
    - Always keep root-anchored directory ignores (`/data/`, `/runs/`, etc.) in `.gitignore` so `src/atflower/data/` remains tracked.

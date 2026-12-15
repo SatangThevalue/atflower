@@ -45,8 +45,9 @@ def test_per_version_onnx_and_alls_generation(repo_root: Path, tmp_path: Path) -
         )
         meta = yaml.safe_load(meta_path.read_text(encoding="utf-8"))
         assert meta["nc"] == 10
-        assert meta["names"][0] == "10: pansy_bad"
-        assert meta["names"][1] == "1: marigold_good"
+        assert meta["names"][0] == "1: marigold_good"
+        assert meta["names"][1] == "2: marigold_bad"
+        assert meta["names"][9] == "10: pansy_bad"
         assert meta["recommended_hailo_int8_conf"] == 0.25
 
         entries.append(

@@ -11,6 +11,22 @@ from PIL import Image
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AUTHORITATIVE_CLASSES_TEXT = (REPO_ROOT / "configs" / "classes.txt").read_text(encoding="utf-8")
 
+# Real Label Studio alphabetical export order (as found in `data/processed/2_..10_/classes.txt`)
+LABEL_STUDIO_RAW_CLASSES_TEXT = "\n".join(
+    [
+        "10: pansy_bad",
+        "1: marigold_good",
+        "2: marigold_bad",
+        "3: dianthus_good",
+        "4: dianthus_bad",
+        "5: beautiful_dianthus_good",
+        "6: beautiful_dianthus_bad",
+        "7: persian_violet_good",
+        "8: persian_violet_bad",
+        "9: pansy_good",
+    ]
+) + "\n"
+
 
 @pytest.fixture
 def repo_root() -> Path:
@@ -43,7 +59,7 @@ def synthetic_label_studio_root(tmp_path: Path) -> Path:
         Image.fromarray(arr).save(path, format="JPEG", quality=90)
         return path.read_bytes()
 
-    # Folder 1: 1_ marigold_good (ID 0 -> MUST remap to Master ID 1!)
+    # Folder 1: 1_ marigold_good (local ID 0 -> Master ID 0: `1: marigold_good`)
     f1 = raw_root / "1_ marigold_good"
     (f1 / "images").mkdir(parents=True)
     (f1 / "labels").mkdir(parents=True)
@@ -57,11 +73,11 @@ def synthetic_label_studio_root(tmp_path: Path) -> Path:
                 "0 0.50 0.50 0.20 0.20\n0 0.25 0.30 0.15 0.15\n", encoding="utf-8"
             )
 
-    # Folder 4: 4_ dianthus_bad (contains 1 exact MD5 duplicate pair with differing box counts!)
+    # Folder 4: 4_ dianthus_bad (Label Studio local ID 4 -> Master ID 3; contains 1 MD5 duplicate pair)
     f4 = raw_root / "4_ dianthus_bad"
     (f4 / "images").mkdir(parents=True)
     (f4 / "labels").mkdir(parents=True)
-    (f4 / "classes.txt").write_text(AUTHORITATIVE_CLASSES_TEXT, encoding="utf-8")
+    (f4 / "classes.txt").write_text(LABEL_STUDIO_RAW_CLASSES_TEXT, encoding="utf-8")
     dup_bytes = _save_img(f4 / "images" / "dup_a.jpg", 41)
     (f4 / "labels" / "dup_a.txt").write_text("4 0.50 0.50 0.20 0.20\n", encoding="utf-8")  # 1 box
     (f4 / "images" / "dup_b.jpg").write_bytes(dup_bytes)  # Exact same MD5!
@@ -73,11 +89,11 @@ def synthetic_label_studio_root(tmp_path: Path) -> Path:
         _save_img(f4 / "images" / f"db_{i}.jpg", 50 + i)
         (f4 / "labels" / f"db_{i}.txt").write_text("4 0.45 0.45 0.18 0.18\n", encoding="utf-8")
 
-    # Folder 7: 7_ persian_violet_good (Windows CRLF + 1 micro-box that must be filtered!)
+    # Folder 7: 7_ persian_violet_good (Windows CRLF, local ID 7 -> Master ID 6 + 1 micro-box)
     f7 = raw_root / "7_ persian_violet_good"
     (f7 / "images").mkdir(parents=True)
     (f7 / "labels").mkdir(parents=True)
-    (f7 / "classes.txt").write_bytes(AUTHORITATIVE_CLASSES_TEXT.replace("\n", "\r\n").encode("utf-8"))
+    (f7 / "classes.txt").write_bytes(LABEL_STUDIO_RAW_CLASSES_TEXT.replace("\n", "\r\n").encode("utf-8"))
     for i in range(5):
         _save_img(f7 / "images" / f"pv_{i}.jpg", 70 + i)
         extra_micro = "7 0.10 0.10 0.002 0.002\n" if i == 0 else ""
@@ -85,11 +101,11 @@ def synthetic_label_studio_root(tmp_path: Path) -> Path:
             f"7 0.50 0.50 0.22 0.22\n{extra_micro}", encoding="utf-8"
         )
 
-    # Folder 10: 10_ pansy_bad (ID 0 -> MUST remain Master ID 0!)
+    # Folder 10: 10_ pansy_bad (Label Studio local ID 0 -> MUST remap to Master ID 9!)
     f10 = raw_root / "10_ pansy_bad"
     (f10 / "images").mkdir(parents=True)
     (f10 / "labels").mkdir(parents=True)
-    (f10 / "classes.txt").write_text(AUTHORITATIVE_CLASSES_TEXT, encoding="utf-8")
+    (f10 / "classes.txt").write_text(LABEL_STUDIO_RAW_CLASSES_TEXT, encoding="utf-8")
     for i in range(5):
         _save_img(f10 / "images" / f"pb_{i}.jpg", 100 + i)
         (f10 / "labels" / f"pb_{i}.txt").write_text("0 0.60 0.40 0.20 0.25\n", encoding="utf-8")
