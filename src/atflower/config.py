@@ -310,7 +310,7 @@ class ExportConfig(BaseModel):
 class TrackingConfig(BaseModel):
     mlflow_mode: Literal["auto", "on", "off"] = "auto"
     dagshub_repo_owner: str = "SatangThevalue"
-    dagshub_repo_name: str = "atflower"
+    dagshub_repo_name: str = "ATFlower"
     experiment_name: str = "auto"
     log_non_photo_charts: bool = True
     log_model_weights: bool = False
@@ -320,7 +320,7 @@ class TrackingConfig(BaseModel):
 class DvcConfig(BaseModel):
     mode: Literal["off", "on", "auto"] = "off"
     remote_name: str = "origin"
-    remote_url: str = "https://dagshub.com/SatangThevalue/atflower.dvc"
+    remote_url: str = "https://dagshub.com/SatangThevalue/ATFlower.dvc"
     auto_pull: bool = False
     auto_push: bool = False
     block_dataset_media_push: bool = True

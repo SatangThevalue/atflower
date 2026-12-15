@@ -79,7 +79,7 @@ def test_mlflow_and_dvc_independent_toggles_via_colab_env(monkeypatch, tmp_path:
     r_mlf_dagshub = resolve_mlflow_config(t_cfg, explicit_mode="auto")
     assert r_mlf_dagshub.enabled is True
     assert r_mlf_dagshub.is_remote_dagshub is True
-    assert r_mlf_dagshub.tracking_uri == "https://dagshub.com/SatangThevalue/atflower.mlflow"
+    assert r_mlf_dagshub.tracking_uri == "https://dagshub.com/SatangThevalue/ATFlower.mlflow"
 
     r_mlf_forced_off = resolve_mlflow_config(t_cfg, explicit_mode="off")
     assert r_mlf_forced_off.enabled is False
@@ -105,7 +105,7 @@ def test_dvc_repo_config_and_privacy_leak_blocker(repo_root: Path, tmp_path: Pat
     assert (repo_root / ".dvc" / "config").exists()
     assert (repo_root / ".dvcignore").exists()
     dvc_cfg_text = (repo_root / ".dvc" / "config").read_text(encoding="utf-8")
-    assert "dagshub.com/SatangThevalue/atflower.dvc" in dvc_cfg_text
+    assert "dagshub.com/SatangThevalue/ATFlower.dvc" in dvc_cfg_text
     assert "password" not in dvc_cfg_text.lower()
     assert validate_dvc_no_dataset_leak(repo_root) == []
 

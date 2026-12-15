@@ -3,9 +3,12 @@
 **ชื่อโปรเจกต์ (ภาษาไทย):** การพัฒนาต้นแบบเครื่องตรวจนับและตรวจสอบคุณภาพดอกไม้กินได้เพื่อสนับสนุนกระบวนการรับซื้อด้วยเทคโนโลยีคอมพิวเตอร์วิทัศน์  
 **Project Title (English):** *Development of a Prototype Device for Edible Flower Counting and Quality Inspection to Support Purchasing Processes Using Computer Vision*
 
-[![Open Train & Export in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/01_atflower_train_eval_export.ipynb) **Notebook 01: Prepare + Health Gate + Train 3 YOLO + Eval + Export `.onnx` & `.hef`**
+[![Open Train & Export in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/01_atflower_train_eval_export.ipynb) **Notebook 01: Prepare + Health Gate + Train 3 YOLO (`s`/`m`/`l`) + Eval + Export `.onnx` & `.hef`**
 
-[![Open Gradio UI in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/02_atflower_gradio_ui.ipynb) **Notebook 02: Launch 4-Tab Gradio Inspection UI**
+[![Open Gradio UI in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/02_atflower_gradio_ui.ipynb) **Notebook 02: Launch Gradio Inspection & API Dispatch UI (`full_inspector` & `800×480` Kiosk)**
+
+- **DagsHub Project Hub (MLOps & DVC Remote — Zero Flower Photos/Labels):** https://dagshub.com/SatangThevalue/ATFlower
+- **DagsHub MLflow Experiment Tracking UI:** https://dagshub.com/SatangThevalue/ATFlower.mlflow
 
 แพลตฟอร์มครบวงจรสำหรับเทรน ประเมินผล แปลงโมเดล (`.onnx` & `.hef`) และตรวจสอบการนับคุณภาพดอกไม้กินได้ 10 คลาส (`nc=11` รวม `0: background`) ด้วย **YOLO 3 เวอร์ชัน (`YOLOv8`, `YOLO11`, `YOLO26`)** บน **Pipeline เดียวกันและ Dataset เดียวกัน** เพื่อนำไปใช้งานจริงบน **Raspberry Pi 5 + Raspberry Pi AI HAT+ 2 (Hailo-10H 40 TOPS INT4 + RAM 8GB)**
 
@@ -54,6 +57,20 @@ flowchart LR
 | **7. Structured Logging (`INFO`/`DEBUG`)** | หน้าจอ Colab สะอาดที่ระดับ `INFO`, บันทึก `DEBUG` trace ลง Shared Drive อัตโนมัติ และเปิดดู `DEBUG` สดได้ใน 1 คลิก |
 | **8. Dual-Mode Gradio UI & API Dispatch** | โหมด **`full_inspector`** (6 แท็บ รวม **`Flower Inspection & Dispatch`** แสดงคลาส `ID 1..10`, จำนวน, `%`, **Focus Sharpness Meter** สำหรับกล้อง ZW LRCP FHD, **ปุ่มยิงผลไปที่ API**, และแท็บ **Settings** ตั้งค่า API URL) + โหมด **`kiosk_7inch` (`800×480 px`)** สำหรับจอสัมผัส 7" DSI บน RPi 5 |
 | **9. Privacy-Guarded MLflow & DVC** | รองรับ **MLflow** (Parent–Child Runs บน DagsHub + Local Fallback) และ **DVC** (`dvc.yaml` 4 สเตจ) แบบเปิด–ปิดแยกอิสระ (`auto`/`on`/`off`) ผ่าน Colab Env/Secrets พร้อม **Hard Guardrail ห้ามส่งรูปดอกไม้/ลาเบลขึ้น DagsHub 100%** |
+
+---
+
+## YOLO Model Versions & Active Training Scales (`s`, `m`, `l`)
+
+โปรเจกต์เปรียบเทียบ **YOLO 3 เวอร์ชัน (`YOLOv8`, `YOLO11`, `YOLO26`)** ครอบคลุม **3 ขนาดโมเดลหลัก (`s`, `m`, `l`)** รวม **9 โมเดล** บนชุดข้อมูลเดียวกันเป๊ะ (`dataset_sha256` & `nc=11`) และรายงานผลเปรียบเทียบรวมกันบน **DagsHub MLflow** ([https://dagshub.com/SatangThevalue/ATFlower.mlflow](https://dagshub.com/SatangThevalue/ATFlower.mlflow)):
+
+| Scale (`MODEL_SCALE`) | โมเดลที่เทรนทั้ง 3 เวอร์ชัน | ลักษณะเด่น & การใช้ VRAM บน Colab | ความเหมาะสมกับ Raspberry Pi 5 + AI HAT+ 2 (Hailo-10H 40 TOPS, 8GB RAM) |
+|---|---|---|---|
+| **`s` (Small)** | `yolov8s.pt`, `yolo11s.pt`, `yolo26s.pt` | เทรนเร็วที่สุด (`batch=16` บน T4 15GB) เหมาะสำหรับ Baseline และทดสอบ Pipeline | **FPS สูงมาก (Real-time สบายๆ)** Latency ต่ำมากบน Hailo-10H เหมาะกับงานนับสายพาน/กล้องสด |
+| **`m` (Medium)** | `yolov8m.pt`, `yolo11m.pt`, `yolo26m.pt` | สมดุลระหว่างความแม่นยำในการแยกรอยช้ำ (`*_good` vs `*_bad`) กับความเร็ว (`batch=16` T4 / `32` L4) | **จุดสมดุลแนะนำ (Sweet Spot)** สำหรับ AI HAT+ 2 (40 TOPS + RAM 8GB รันได้ลื่นและแม่นยำสูง) |
+| **`l` (Large)** | `yolov8l.pt`, `yolo11l.pt`, `yolo26l.pt` | ความจุ Feature สูงสุด แยกรายละเอียดกลีบช้ำ/ดอกซ้อนทับได้ดีที่สุด (แนะนำ T4 `batch=16`/`8` หรือ L4/A100) | **เน้นความแม่นยำสูงสุด** (AI HAT+ 2 มี RAM 8GB และ 40 TOPS รองรับโมเดลขนาด `l` ได้ดีกว่า Hailo-8L รุ่นเดิม) |
+
+> *เลือกสลับขนาดใน Google Colab Notebook 01 ได้ทันทีที่ช่อง `MODEL_SCALE` (`s` / `m` / `l` / `n`) — ระบบจะตั้งชื่อ `EXPERIMENT_ID` และไฟล์ `.pt` / `.onnx` / `.hef` ระบุไซส์อัตโนมัติ (เช่น `atflower_yolo11l_<exp_id>_img640_hailo10h.hef`) ป้องกันการเขียนทับกันระหว่างไซส์!*
 
 ---
 

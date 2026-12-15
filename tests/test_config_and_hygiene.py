@@ -126,5 +126,9 @@ def test_models_registry_with_scale(repo_root: Path) -> None:
     m_cfg = load_models_config(repo_root / "configs" / "models.yaml")
     nano = m_cfg.with_scale("n")
     assert [m.weights for m in nano.enabled_models()] == ["yolov8n.pt", "yolo11n.pt", "yolo26n.pt"]
+    small = m_cfg.with_scale("s")
+    assert [m.weights for m in small.enabled_models()] == ["yolov8s.pt", "yolo11s.pt", "yolo26s.pt"]
     medium = m_cfg.with_scale("m")
     assert [m.weights for m in medium.enabled_models()] == ["yolov8m.pt", "yolo11m.pt", "yolo26m.pt"]
+    large = m_cfg.with_scale("l")
+    assert [m.weights for m in large.enabled_models()] == ["yolov8l.pt", "yolo11l.pt", "yolo26l.pt"]

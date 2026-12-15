@@ -45,9 +45,14 @@ Shared Google Drive Folder (1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0)/
 
 1. เปิด **Runtime -> Change runtime type -> T4 GPU** (หรือ L4 / A100)
 2. เปิดแถบ **สารบัญ (Table of Contents)** ด้านซ้ายของ Colab เพื่อดูครบทั้ง **8 หมวด**
-3. ใน **หมวด 1** พิมพ์ชื่อเล่นใน `OPERATOR_NAME` (ส่วนค่าอื่นเช่น `DRIVE_FOLDER_URL_OR_ID`, `EXPERIMENT_ID_MODE="auto_new"`, `OFFLINE_BALANCE_MODE="auto"`, `AUGMENT_PRESET="auto"` ตั้งค่าที่เหมาะสมไว้ให้หมดแล้ว!)
+3. ใน **หมวด 1** เลือกไซส์โมเดลที่ต้องการใน `MODEL_SCALE` (**`s`** = Small, **`m`** = Medium, **`l`** = Large) — ส่วน `OPERATOR_NAME`, `CUSTOM_EXPERIMENT_ID`, และ `DAGSHUB_TOKEN` สามารถตั้งใน **Colab Secrets** ครั้งเดียวเพื่อให้ดึงมาใช้อัตโนมัติ (ลิงก์ดูผล MLflow ออนไลน์: [https://dagshub.com/SatangThevalue/ATFlower.mlflow](https://dagshub.com/SatangThevalue/ATFlower.mlflow) | DagsHub Project: [https://dagshub.com/SatangThevalue/ATFlower](https://dagshub.com/SatangThevalue/ATFlower))
 4. รันเรียง **หมวด 1 -> หมวด 5** แล้ว **ตรวจกราฟวิเคราะห์ทั้ง 4 ชุดและ Health Scorecard 8 ข้อในหมวด 5** ให้มั่นใจว่าไม่มี `FAIL`
-5. รัน **หมวด 6 (Train) -> หมวด 7 (Evaluate) -> หมวด 8 (Export `.onnx` & `.hef`)**
+5. รัน **หมวด 6 (Train) -> หมวด 7 (Evaluate) -> หมวด 8 (Export `.onnx` & `.hef` สำหรับ `hailo10h`)**
+
+> **ข้อแนะนำเรื่องไซส์โมเดล `s`, `m`, `l` บน Colab GPU:**
+> - **`s` (`yolov8s` / `yolo11s` / `yolo26s`):** เทรนเร็วสุดบน T4 (`batch=16`), เหมาะทำ Baseline และทดสอบงาน Real-time
+> - **`m` (`yolov8m` / `yolo11m` / `yolo26m`):** สมดุลที่สุดสำหรับ AI HAT+ 2 (Hailo-10H 40 TOPS + RAM 8GB)
+> - **`l` (`yolov8l` / `yolo11l` / `yolo26l`):** ความแม่นยำสูงสุดในการแยกรอยช้ำ `*_good` vs `*_bad` (บน T4 15GB หาก VRAM ตึงสามารถลด `batch` เป็น `8` ใน `configs/pipeline.yaml` หรือใช้ Colab L4/A100 ได้ทันที)
 
 ### กรณีพิเศษที่พบบ่อย
 - **Colab ตัดการเชื่อมต่อกลางคัน:** เปิด Runtime ใหม่ -> เปลี่ยน `EXPERIMENT_ID_MODE = "resume_latest"` ในหมวด 1 -> กดรันหมวด 1–6 ซ้ำ ระบบจะข้ามรุ่นที่เทรนเสร็จแล้วและ **Resume ต่อจาก `last.pt`** ทันที!

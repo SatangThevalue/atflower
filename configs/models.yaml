@@ -1,7 +1,7 @@
 # =============================================================================
 # ATFlower — 3-Version YOLO Model Registry (YOLOv8, YOLO11, YOLO26)
 # All 3 tracks run on the EXACT same pipeline, dataset_sha256, and classes.txt.
-# Change scale (n / s / m) by updating `weights` below.
+# Change scale (s / m / l / n) by updating `weights` below or choosing MODEL_SCALE in Colab.
 # =============================================================================
 
 models:

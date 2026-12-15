@@ -97,7 +97,7 @@ export:
 tracking:
   mlflow_mode: "auto"                     # "auto" (follow Colab Env/Secrets) | "on" | "off"
   dagshub_repo_owner: "SatangThevalue"
-  dagshub_repo_name: "atflower"
+  dagshub_repo_name: "ATFlower"
   experiment_name: "auto"                 # "auto" (MLFLOW_EXPERIMENT_NAME -> CUSTOM_EXPERIMENT_ID -> EXPERIMENT_ID) or static name
   log_non_photo_charts: true              # Upload ONLY statistical charts (01..03, comparison); NEVER flower photos!
   log_model_weights: false                # Keep large weights on DVC/Drive
@@ -106,7 +106,7 @@ tracking:
 dvc:
   mode: "off"                             # "off" | "on" | "auto" (follow ENABLE_DVC Colab Env/Secrets)
   remote_name: "origin"
-  remote_url: "https://dagshub.com/SatangThevalue/atflower.dvc"
+  remote_url: "https://dagshub.com/SatangThevalue/ATFlower.dvc"
   auto_pull: false
   auto_push: false
   block_dataset_media_push: true          # HARD RULE: Never push flower images or label files to DagsHub!
