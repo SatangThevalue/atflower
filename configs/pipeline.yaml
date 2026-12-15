@@ -15,7 +15,7 @@ logging:
   quiet_third_party: true            # Suppress noisy PIL/matplotlib/urllib3/httpx debug spam
 
 dataset:
-  classes_file: "./configs/classes.txt"   # AUTHORITATIVE 10-class file (IDs 0..9) — DO NOT OVERRIDE INLINE
+  classes_file: "./configs/classes.txt"   # AUTHORITATIVE class file (nc=11: 0: background + 1..10 flowers) — DO NOT OVERRIDE INLINE
   input_dir: "./data/processed"           # Unpacked Label Studio multi-folder root (non-destructive source)
   prepared_dir: "./data/prepared"         # Canonical train/val/test + data.yaml + hailo_calib + qa_report.json
   dedup_policy: "keep_most_boxes"         # "keep_most_boxes" | "keep_first" | "group_split"
@@ -84,7 +84,7 @@ evaluation:
     edge_efficiency: 0.20                 # Model size / latency suitability for RPi 5 AI HAT+
 
 export:
-  target_hw_arch: "hailo8"                # "hailo8" (AI HAT+ 26 TOPS) | "hailo8l" (13 TOPS) | "hailo10h"
+  target_hw_arch: "hailo10h"              # "hailo10h" (AI HAT+ 2 40 TOPS INT4 + 8GB RAM) | "hailo8" (26 TOPS) | "hailo8l" (13 TOPS)
   onnx_opset: 12
   imgsz: 640
   simplify: true

@@ -1,5 +1,9 @@
 # ATFlower — Project Rules, Governance & Engineering Conditions
 
+> **ชื่อโปรเจกต์ (ภาษาไทย):** การพัฒนาต้นแบบเครื่องตรวจนับและตรวจสอบคุณภาพดอกไม้กินได้เพื่อสนับสนุนกระบวนการรับซื้อด้วยเทคโนโลยีคอมพิวเตอร์วิทัศน์  
+> **Project Title (English):** *Development of a Prototype Device for Edible Flower Counting and Quality Inspection to Support Purchasing Processes Using Computer Vision*  
+> **ฮาร์ดแวร์ต้นแบบจริง:** Raspberry Pi 5 + **Raspberry Pi AI HAT+ 2** (Hailo-10H 40 TOPS INT4 + 8GB onboard RAM via PCIe) + **ZW LRCP FHD USB Camera** (Manual Focus) + **7-inch DSI Touchscreen Display** + MicroSD Card
+
 เอกสารนี้กำหนด **กฎและเงื่อนไขข้อบังคับ** ของโปรเจค **ATFlower** ที่สมาชิกในทีม (รวมถึง AI Agent) ทุกคนต้องปฏิบัติตามอย่างเคร่งครัด
 
 ---

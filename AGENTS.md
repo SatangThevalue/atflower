@@ -1,5 +1,9 @@
 # AGENTS.md — Mandatory Rules & Architecture Memory for AI Agents (Project ATFlower)
 
+- **Project Title (TH):** การพัฒนาต้นแบบเครื่องตรวจนับและตรวจสอบคุณภาพดอกไม้กินได้เพื่อสนับสนุนกระบวนการรับซื้อด้วยเทคโนโลยีคอมพิวเตอร์วิทัศน์
+- **Project Title (EN):** Development of a Prototype Device for Edible Flower Counting and Quality Inspection to Support Purchasing Processes Using Computer Vision
+- **Target Edge Hardware:** Raspberry Pi 5 + **Raspberry Pi AI HAT+ 2** (Hailo-10H NPU, 40 TOPS INT4, 8GB onboard RAM via PCIe) + **ZW LRCP FHD USB Camera** (manual focus) + **7-inch DSI Touchscreen Display** + MicroSD Card (`target_hw_arch: "hailo10h"` default).
+
 Any AI coding agent (Antigravity, Claude Code, Codex, Cursor, etc.) working in this repository **MUST strictly obey all 9 project rules** documented in `PROJECT_RULES.md`:
 
 1. **Authoritative Class Schema (`configs/classes.txt` ONLY, `nc=11`)**:

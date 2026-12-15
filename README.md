@@ -1,10 +1,25 @@
-# ATFlower — Unified Multi-YOLO (`YOLOv8`, `YOLO11`, `YOLO26`) Training, Auto-Augmentation, Hailo Export & Gradio Inspection Platform
+# ATFlower — Edible Flower Counting & Quality Inspection Prototype
+
+**ชื่อโปรเจกต์ (ภาษาไทย):** การพัฒนาต้นแบบเครื่องตรวจนับและตรวจสอบคุณภาพดอกไม้กินได้เพื่อสนับสนุนกระบวนการรับซื้อด้วยเทคโนโลยีคอมพิวเตอร์วิทัศน์  
+**Project Title (English):** *Development of a Prototype Device for Edible Flower Counting and Quality Inspection to Support Purchasing Processes Using Computer Vision*
 
 [![Open Train & Export in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/01_atflower_train_eval_export.ipynb) **Notebook 01: Prepare + Health Gate + Train 3 YOLO + Eval + Export `.onnx` & `.hef`**
 
 [![Open Gradio UI in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/02_atflower_gradio_ui.ipynb) **Notebook 02: Launch 4-Tab Gradio Inspection UI**
 
-แพลตฟอร์มครบวงจรสำหรับเทรน ประเมินผล แปลงโมเดล (`.onnx` & `.hef`) และตรวจสอบการนับคุณภาพดอกไม้ 10 คลาส ด้วย **YOLO 3 เวอร์ชัน (`YOLOv8`, `YOLO11`, `YOLO26`)** บน **Pipeline เดียวกันและ Dataset เดียวกัน** เพื่อนำไปใช้งานจริงบน **Raspberry Pi 5 + AI HAT+ (Hailo-8 / Hailo-8L / Hailo-10H NPU)**
+แพลตฟอร์มครบวงจรสำหรับเทรน ประเมินผล แปลงโมเดล (`.onnx` & `.hef`) และตรวจสอบการนับคุณภาพดอกไม้กินได้ 10 คลาส (`nc=11` รวม `0: background`) ด้วย **YOLO 3 เวอร์ชัน (`YOLOv8`, `YOLO11`, `YOLO26`)** บน **Pipeline เดียวกันและ Dataset เดียวกัน** เพื่อนำไปใช้งานจริงบน **Raspberry Pi 5 + Raspberry Pi AI HAT+ 2 (Hailo-10H 40 TOPS INT4 + RAM 8GB)**
+
+---
+
+## Target Prototype Hardware Specification (สเปกฮาร์ดแวร์ต้นแบบที่ติดตั้งจริง)
+
+| ส่วนประกอบ (Component) | รายละเอียดสเปกที่ใช้งานจริง |
+|---|---|
+| **บอร์ดประมวลผล (Compute Board)** | **Raspberry Pi 5** |
+| **ตัวเร่งความเร็ว AI (AI Accelerator)** | **Raspberry Pi AI HAT+ 2** — ชิป NPU **Hailo-10H** ประสิทธิภาพ **40 TOPS (INT4)** พร้อม **RAM 8GB บนบอร์ด** (ติดตั้งซ้อนบน Raspberry Pi 5 ผ่านพอร์ต PCIe เรียบร้อยแล้ว) |
+| **กล้องบันทึกภาพ (Camera)** | **ZW LRCP FHD Camera** — กล้องเลนส์ปรับโฟกัสแบบ Manual เชื่อมต่อผ่านพอร์ต USB |
+| **หน้าจอแสดงผล (Display)** | **จอสัมผัส 7 นิ้ว (7-inch DSI Touchscreen Display)** |
+| **หน่วยความจำหลัก (Storage)** | **MicroSD Card** |
 
 ---
 
@@ -14,12 +29,13 @@
 flowchart LR
     GH["GitHub Public Repo (Code & Docs ONLY)"] --> COLAB["Google Colab GPU"]
     DRIVE["Shared Google Drive (Folder ID: 1Lxrg...0I0)"] <--> COLAB
-    COLAB --> PREP["1. Strict 10-Class Prepare + Auto-Augment (Train-Only)"]
+    COLAB --> PREP["1. Strict Class Schema (nc=11) + Auto-Augment (Train-Only)"]
     PREP --> GATE["2. Pre-Training Health Gate (8 Checks + 4 Charts)"]
     GATE --> TRAIN["3. Unified Train (YOLOv8 / YOLO11 / YOLO26)"]
     TRAIN --> EVAL["4. Counting Benchmark (mAP + Count MAE + Conf Sweep)"]
-    TRAIN --> EXP["5. Auto-Named .onnx & .hef Export"]
-    EXP --> RPI5["Raspberry Pi 5 + AI HAT+ (Hailo NPU)"]
+    TRAIN --> EXP["5. Auto-Named .onnx & .hef (hailo10h) Export"]
+    EXP --> RPI5["Raspberry Pi 5 + AI HAT+ 2 (Hailo-10H 40 TOPS, 8GB RAM)"]
+    RPI5 --> DEV["ZW LRCP FHD USB Camera + 7-inch DSI Touchscreen"]
     TRAIN --> UI["6. Gradio 4-Tab Inspection UI"]
 ```
 

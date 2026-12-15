@@ -289,7 +289,7 @@ class EvaluationConfig(BaseModel):
 
 
 class ExportConfig(BaseModel):
-    target_hw_arch: Literal["hailo8", "hailo8l", "hailo10h", "hailo15h", "hailo15l"] = "hailo8"
+    target_hw_arch: Literal["hailo8", "hailo8l", "hailo10h", "hailo15h", "hailo15l"] = "hailo10h"
     onnx_opset: int = Field(default=12, ge=11, le=19)
     imgsz: int = Field(default=640, ge=320)
     simplify: bool = True
