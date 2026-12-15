@@ -111,6 +111,41 @@ def _parse_mode_str(raw: str | None) -> str | None:
     return None
 
 
+_MLFLOW_DEFAULT_EXP_FALLBACK = "ATFlower-MultiYOLO-EdibleFlowers"
+
+
+def _resolve_experiment_name(
+    tracking_cfg: TrackingConfig,
+    experiment_id: str = "",
+) -> tuple[str, str]:
+    """
+    Resolve DagsHub/MLflow Experiment Name with priority:
+      1. Explicit `MLFLOW_EXPERIMENT_NAME` from OS env or Colab Secrets
+      2. When `tracking_cfg.experiment_name == "auto"` (default):
+         a) `CUSTOM_EXPERIMENT_ID` / `ATFLOWER_EXPERIMENT_ID` from OS env or Colab Secrets
+         b) Active `experiment_id` of the current run (1:1 with `03_runs/<EXPERIMENT_ID>/`)
+         c) Fallback `"ATFlower-MultiYOLO-EdibleFlowers"`
+      3. Otherwise static `tracking_cfg.experiment_name` from `configs/pipeline.yaml`
+    """
+    env_mlf_name, env_mlf_src = get_colab_or_env(("MLFLOW_EXPERIMENT_NAME",))
+    if env_mlf_name:
+        return env_mlf_name, env_mlf_src
+
+    cfg_name = (tracking_cfg.experiment_name or "").strip()
+    if cfg_name and cfg_name.lower() != "auto":
+        return cfg_name, "config:tracking.experiment_name"
+
+    custom_exp, custom_src = get_colab_or_env(("CUSTOM_EXPERIMENT_ID", "ATFLOWER_EXPERIMENT_ID"))
+    if custom_exp:
+        return custom_exp, custom_src
+
+    cleaned_id = (experiment_id or "").strip()
+    if cleaned_id:
+        return cleaned_id, "active_experiment_id"
+
+    return _MLFLOW_DEFAULT_EXP_FALLBACK, "default_fallback"
+
+
 @dataclass(frozen=True)
 class ResolvedMLflowConfig:
     enabled: bool
@@ -122,14 +157,16 @@ class ResolvedMLflowConfig:
     is_remote_dagshub: bool
     reason: str
     token: str = ""
+    experiment_name_source: str = "default_fallback"
 
 
 def resolve_mlflow_config(
     tracking_cfg: TrackingConfig,
     explicit_mode: str | None = None,
     local_fallback_dir: Path | None = None,
+    experiment_id: str = "",
 ) -> ResolvedMLflowConfig:
-    """Resolve MLflow activation and tracking URI from config + Colab Env/Secrets."""
+    """Resolve MLflow activation, experiment name, and tracking URI from config + Colab Env/Secrets."""
     mode = _parse_mode_str(explicit_mode) or tracking_cfg.mlflow_mode
     if mode == "auto":
         env_mode_raw, _ = get_colab_or_env(("ENABLE_MLFLOW", "ATFLOWER_ENABLE_MLFLOW"))
@@ -137,10 +174,7 @@ def resolve_mlflow_config(
         if parsed_env in ("on", "off"):
             mode = parsed_env
 
-    exp_name, _ = get_colab_or_env(
-        ("MLFLOW_EXPERIMENT_NAME",),
-        default=tracking_cfg.experiment_name,
-    )
+    exp_name, exp_name_src = _resolve_experiment_name(tracking_cfg, experiment_id=experiment_id)
     username, _ = get_colab_or_env(
         ("DAGSHUB_USERNAME", "MLFLOW_TRACKING_USERNAME"),
         default=tracking_cfg.dagshub_repo_owner,
@@ -158,6 +192,7 @@ def resolve_mlflow_config(
             has_token=bool(token),
             is_remote_dagshub=False,
             reason="MLflow explicitly disabled (mode='off').",
+            experiment_name_source=exp_name_src,
         )
 
     if explicit_uri:
@@ -171,6 +206,7 @@ def resolve_mlflow_config(
             is_remote_dagshub="dagshub.com" in explicit_uri.lower(),
             reason=f"Using explicit MLFLOW_TRACKING_URI ({explicit_uri}).",
             token=token,
+            experiment_name_source=exp_name_src,
         )
 
     if token:
@@ -185,6 +221,7 @@ def resolve_mlflow_config(
             is_remote_dagshub=True,
             reason=f"Auto-connected to DagsHub MLflow ({uri}).",
             token=token,
+            experiment_name_source=exp_name_src,
         )
 
     # No remote URI or token
@@ -198,6 +235,7 @@ def resolve_mlflow_config(
             has_token=False,
             is_remote_dagshub=False,
             reason="MLflow auto-skipped (no DAGSHUB_TOKEN / MLFLOW_TRACKING_URI in Colab Secrets or env).",
+            experiment_name_source=exp_name_src,
         )
 
     # mode == "on" without token -> fail-safe local file store fallback
@@ -213,6 +251,7 @@ def resolve_mlflow_config(
             has_token=False,
             is_remote_dagshub=False,
             reason=f"MLflow local fallback store ({fb_dir}).",
+            experiment_name_source=exp_name_src,
         )
 
     return ResolvedMLflowConfig(
@@ -224,6 +263,7 @@ def resolve_mlflow_config(
         has_token=False,
         is_remote_dagshub=False,
         reason="MLflow disabled: no token/URI and fallback_local_mlruns=False.",
+        experiment_name_source=exp_name_src,
     )
 
 
@@ -257,6 +297,7 @@ class ATFlowerMLflowTracker:
             tracking_cfg=tracking_cfg,
             explicit_mode=explicit_mode,
             local_fallback_dir=local_fallback_dir,
+            experiment_id=experiment_id,
         )
         self._mlflow: Any = None
         self.parent_run_id: str | None = None

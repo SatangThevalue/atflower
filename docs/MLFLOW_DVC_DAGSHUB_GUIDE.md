@@ -29,7 +29,8 @@
 | ชื่อตัวแปร (Colab Secret / Env) | ใช้ใน Notebook | คำอธิบาย |
 |---|---|---|
 | `OPERATOR_NAME` *(หรือ `ATFLOWER_OPERATOR`)* | 01 & 02 | ชื่อผู้รันอัตโนมัติ (ไม่ต้องพิมพ์ซ้ำในฟอร์ม) |
-| `CUSTOM_EXPERIMENT_ID` *(หรือ `ATFLOWER_EXPERIMENT_ID`)* | 01 & 02 | ล็อกรหัสรอบอัตโนมัติ (ใน Notebook 01 สลับโหมดเป็น `custom` ให้เองเมื่อไม่ได้เลือก `resume_latest`) |
+| `CUSTOM_EXPERIMENT_ID` *(หรือ `ATFLOWER_EXPERIMENT_ID`)* | 01 & 02 | ล็อกรหัสรอบอัตโนมัติ **และถูกนำไปตั้งเป็นชื่อ Experiment บน DagsHub MLflow อัตโนมัติ** (หากไม่ตั้ง จะใช้ `EXPERIMENT_ID` ของรอบนั้นๆ เป็นชื่อ Experiment แทน) |
+| `MLFLOW_EXPERIMENT_NAME` | 01 | *(Optional)* ตั้งชื่อ Experiment บน DagsHub แยกเองหากไม่ต้องการให้ใช้ชื่อตาม `CUSTOM_EXPERIMENT_ID` / `EXPERIMENT_ID` |
 | `ENABLE_MLFLOW` *(หรือ `ATFLOWER_ENABLE_MLFLOW`)* | 01 | `auto` \| `on` \| `off` |
 | `ENABLE_DVC` *(หรือ `ATFLOWER_ENABLE_DVC`)* | 01 | `off` \| `on` \| `auto` |
 | `DAGSHUB_USERNAME` *(หรือ `MLFLOW_TRACKING_USERNAME`)* | 01 | ชื่อบัญชี DagsHub (default: `SatangThevalue`) |

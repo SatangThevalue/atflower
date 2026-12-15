@@ -98,7 +98,7 @@ tracking:
   mlflow_mode: "auto"                     # "auto" (follow Colab Env/Secrets) | "on" | "off"
   dagshub_repo_owner: "SatangThevalue"
   dagshub_repo_name: "atflower"
-  experiment_name: "ATFlower-MultiYOLO-EdibleFlowers"
+  experiment_name: "auto"                 # "auto" (MLFLOW_EXPERIMENT_NAME -> CUSTOM_EXPERIMENT_ID -> EXPERIMENT_ID) or static name
   log_non_photo_charts: true              # Upload ONLY statistical charts (01..03, comparison); NEVER flower photos!
   log_model_weights: false                # Keep large weights on DVC/Drive
   fallback_local_mlruns: true             # Used when mlflow_mode="on" without DAGSHUB_TOKEN

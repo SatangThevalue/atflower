@@ -311,7 +311,7 @@ class TrackingConfig(BaseModel):
     mlflow_mode: Literal["auto", "on", "off"] = "auto"
     dagshub_repo_owner: str = "SatangThevalue"
     dagshub_repo_name: str = "atflower"
-    experiment_name: str = "ATFlower-MultiYOLO-EdibleFlowers"
+    experiment_name: str = "auto"
     log_non_photo_charts: bool = True
     log_model_weights: bool = False
     fallback_local_mlruns: bool = True

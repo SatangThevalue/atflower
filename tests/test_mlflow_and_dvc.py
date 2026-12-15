@@ -171,3 +171,40 @@ def test_mlflow_tracker_noop_when_off_and_blocks_photos_when_on(monkeypatch, tmp
     )
     assert tracker_on.log_safe_artifact(diag / "augment_preview_grid.png") is False
     tracker_on.end_parent_run()
+
+
+def test_mlflow_experiment_name_auto_resolution_priority(monkeypatch) -> None:
+    for k in ("MLFLOW_EXPERIMENT_NAME", "CUSTOM_EXPERIMENT_ID", "ATFLOWER_EXPERIMENT_ID"):
+        monkeypatch.delenv(k, raising=False)
+
+    cfg_auto = TrackingConfig()
+    assert cfg_auto.experiment_name == "auto"
+
+    # 4. Fallback when nothing is set
+    r4 = resolve_mlflow_config(cfg_auto, explicit_mode="off")
+    assert r4.experiment_name == "ATFlower-MultiYOLO-EdibleFlowers"
+    assert r4.experiment_name_source == "default_fallback"
+
+    # 3. Active EXPERIMENT_ID used automatically when CUSTOM_EXPERIMENT_ID is empty
+    r3 = resolve_mlflow_config(cfg_auto, explicit_mode="off", experiment_id="exp_20261215_205500_s_hailo10h_satang_7c5596")
+    assert r3.experiment_name == "exp_20261215_205500_s_hailo10h_satang_7c5596"
+    assert r3.experiment_name_source == "active_experiment_id"
+
+    # 2. CUSTOM_EXPERIMENT_ID from Colab Env/Secrets takes precedence over auto experiment_id
+    monkeypatch.setenv("CUSTOM_EXPERIMENT_ID", "atflower_edible_v1")
+    r2 = resolve_mlflow_config(cfg_auto, explicit_mode="off", experiment_id="exp_other")
+    assert r2.experiment_name == "atflower_edible_v1"
+    assert r2.experiment_name_source == "env:CUSTOM_EXPERIMENT_ID"
+
+    # 1. Explicit MLFLOW_EXPERIMENT_NAME overrides CUSTOM_EXPERIMENT_ID
+    monkeypatch.setenv("MLFLOW_EXPERIMENT_NAME", "CustomOverrideExp")
+    r1 = resolve_mlflow_config(cfg_auto, explicit_mode="off", experiment_id="exp_other")
+    assert r1.experiment_name == "CustomOverrideExp"
+    assert r1.experiment_name_source == "env:MLFLOW_EXPERIMENT_NAME"
+
+    # Static config name is respected when MLFLOW_EXPERIMENT_NAME is unset
+    monkeypatch.delenv("MLFLOW_EXPERIMENT_NAME", raising=False)
+    cfg_static = TrackingConfig(experiment_name="MyStaticExp")
+    r_static = resolve_mlflow_config(cfg_static, explicit_mode="off", experiment_id="exp_other")
+    assert r_static.experiment_name == "MyStaticExp"
+    assert r_static.experiment_name_source == "config:tracking.experiment_name"
