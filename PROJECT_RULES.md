@@ -4,20 +4,21 @@
 
 ---
 
-## Rule 1: Strict Authoritative Class Schema (`configs/classes.txt` Only)
+## Rule 1: Strict Authoritative Class Schema (`configs/classes.txt` Only, `nc=11`)
 
-- รายชื่อและลำดับ Class ID `0..9` ของทั้งโปรเจคต้องอ้างอิงจาก **`configs/classes.txt`** เพียงไฟล์เดียวเท่านั้น (เรียงตามลำดับ 1 ถึง 10):
-  - `0`: `1: marigold_good`
-  - `1`: `2: marigold_bad`
-  - `2`: `3: dianthus_good`
-  - `3`: `4: dianthus_bad`
-  - `4`: `5: beautiful_dianthus_good`
-  - `5`: `6: beautiful_dianthus_bad`
-  - `6`: `7: persian_violet_good`
-  - `7`: `8: persian_violet_bad`
-  - `8`: `9: pansy_good`
-  - `9`: `10: pansy_bad`
-- **เงื่อนไขการ Remap**: โฟลเดอร์ดิบจาก Label Studio ทุกโฟลเดอร์ (ทั้งโฟลเดอร์ `1_ marigold_good` ที่ใช้ `0: marigold_good` และโฟลเดอร์ `2_..10_` ที่ Label Studio เรียงตามตัวอักษรเอา `10: pansy_bad` ไว้บรรทัดแรก) ต้องถูก Remap ผ่าน `atflower prepare` โดยอิงชื่อคลาสเข้ากับ `configs/classes.txt` เท่านั้น ห้ามคัดลอกไฟล์ `.txt` ดิบมารวมกันโดยตรงเด็ดขาด
+- รายชื่อและลำดับ YOLO Class ID `0..10` ของทั้งโปรเจคต้องอ้างอิงจาก **`configs/classes.txt`** เพียงไฟล์เดียวเท่านั้น (ตัวเลขด้านหน้าตรงกับ YOLO ID เป๊ะ 100%):
+  - `0`: `0: background` *(คลาสสงวน/Placeholder สำหรับให้ YOLO ID ของดอกไม้เริ่มที่ `1..10` — ไม่ต้องวาดกรอบ)*
+  - `1`: `1: marigold_good`
+  - `2`: `2: marigold_bad`
+  - `3`: `3: dianthus_good`
+  - `4`: `4: dianthus_bad`
+  - `5`: `5: beautiful_dianthus_good`
+  - `6`: `6: beautiful_dianthus_bad`
+  - `7`: `7: persian_violet_good`
+  - `8`: `8: persian_violet_bad`
+  - `9`: `9: pansy_good`
+  - `10`: `10: pansy_bad`
+- **เงื่อนไขการ Remap**: โฟลเดอร์ดิบจาก Label Studio ทุกโฟลเดอร์ (เช่น `1_ marigold_good` ที่ใช้ `0: marigold_good` -> ID `1`, และ `10_ pansy_bad` ที่ Label Studio วางไว้บรรทัดแรก -> ID `10`) ต้องถูก Remap ผ่าน `atflower prepare` โดยอิงชื่อคลาสเข้ากับ `configs/classes.txt` เท่านั้น ห้ามคัดลอกไฟล์ `.txt` ดิบมารวมกันโดยตรงเด็ดขาด
 - **ห้ามแก้ไฟล์ดิบต้นฉบับ**: โฟลเดอร์ `data/processed/` (หรือ `01_raw_processed/` บน Drive) เป็น **Read-Only Source** ห้ามแก้ไขทับไฟล์เดิม
 
 ---

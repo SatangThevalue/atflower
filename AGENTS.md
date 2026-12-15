@@ -2,9 +2,10 @@
 
 Any AI coding agent (Antigravity, Claude Code, Codex, Cursor, etc.) working in this repository **MUST strictly obey all 9 project rules** documented in `PROJECT_RULES.md`:
 
-1. **Authoritative 10-Class Schema (`configs/classes.txt` ONLY)**:
-   - Never reorder, rename, or collapse the 10 classes in `configs/classes.txt` (`0: 1: marigold_good`, `1: 2: marigold_bad`, ..., `8: 9: pansy_good`, `9: 10: pansy_bad`).
-   - Always remap incoming Label Studio folders through `ClassRegistry` (by class name slug, cleanly aligning Label Studio's raw alphabetical `classes.txt` where `10: pansy_bad` was local ID `0` and `1_ marigold_good` was `0: marigold_good` into Master IDs `0..9`) without modifying raw files under `data/processed/`.
+1. **Authoritative Class Schema (`configs/classes.txt` ONLY, `nc=11`)**:
+   - Never reorder, rename, or collapse the 11 entries in `configs/classes.txt` (`0: 0: background` reserved placeholder, `1: 1: marigold_good`, ..., `10: 10: pansy_bad`, where every leading number matches its exact YOLO Class ID `0..10`).
+   - Always remap incoming Label Studio folders through `ClassRegistry` (by class name slug: e.g., `1_ marigold_good` `0 -> 1`, `10_ pansy_bad` `0 -> 10`, while `2..9` stay `2..9`) without modifying raw files under `data/processed/`.
+   - Treat `0: background` (`registry.is_background_class(0)`) as a reserved placeholder (excluded from offline oversampling, missing-class checks, and Good/Bad balance counts).
 2. **Code-Only GitHub Policy**:
    - NEVER commit `/data/`, `/runs/`, `/exports/`, `/reports/`, `.venv/`, `*.pt`, `*.onnx`, `*.hef`, `*.whl`, `.env`, or files > 5 MB.
    - Always keep root-anchored directory ignores (`/data/`, `/runs/`, etc.) in `.gitignore` so `src/atflower/data/` remains tracked.

@@ -254,6 +254,8 @@ def augment_train_split(
     job_counter = 0
 
     for cid in range(registry.num_classes):
+        if registry.is_background_class(cid):
+            continue
         class_recs = sorted(by_class.get(cid, []), key=lambda r: r.unique_output_stem)
         n_orig = len(class_recs)
         if n_orig == 0 or n_orig >= target_min_per_class:

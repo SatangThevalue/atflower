@@ -29,7 +29,7 @@ flowchart LR
 
 | หมวดงาน | เทคนิคที่ออกแบบและบังคับใช้ในโปรเจค |
 |---|---|
-| **1. Strict 10-Class Schema** | ยึดลำดับ Class ID `0..9` (`1: marigold_good` ถึง `10: pansy_bad`) จาก [configs/classes.txt](configs/classes.txt) เพียงไฟล์เดียว พร้อม Remap ทุกโฟลเดอร์ Label Studio อัตโนมัติแบบไม่แก้ไขไฟล์ดิบ |
+| **1. Strict Class Schema (`nc=11`)** | ยึดลำดับ YOLO Class ID `0..10` (`0: background` สงวนไว้ + `1..10` ดอกไม้ 10 คลาสที่เลขนำหน้าตรงกับ YOLO ID เป๊ะ) จาก [configs/classes.txt](configs/classes.txt) พร้อม Remap ทุกโฟลเดอร์ Label Studio อัตโนมัติแบบไม่แก้ไขไฟล์ดิบ |
 | **2. Fast Local-SSD & QA Cleansing** | สแกน/ย่อภาพ/Augment แบบขนาน 8 เธรดบน Local NVMe SSD + แพ็กเก็บลง Shared Drive เป็นไฟล์เดียว `atflower_prepared_bundle.tar` (เร็วขึ้น 15–30× บน Colab!) พร้อมตัดภาพซ้ำ 40 คู่และกรองกรอบจิ๋ว |
 | **3. Auto-Adaptive 2-Layer Augmentation** | คำนวณค่าให้อัตโนมัติ (`mode="auto"`): Layer 2 เติมคลาสเล็กใน `train` ด้วยสมมาตร **$D_4$ (90°/180°/270° + Flip)** แบบ Lossless BBox + แสงปลอดภัย (ไม่แตะ `val`/`test`); Layer 1 ล็อก `hsv_h <= 0.008`, `hsv_s <= 0.30` + `cache="auto"` (RAM) & FP16 AMP |
 | **4. Pre-Training Visual Health Gate** | ก่อนเริ่มเทรนบน Colab แสดง **8-Point Health Scorecard**, ตารางรายคลาส Before/After, และ **กราฟวิเคราะห์ความละเอียดสูง 4 ชุด** (Class Balance, Anomaly Funnel/Density/640px Scatter/Heatmap, Good vs Bad Balance, และ `augment_preview_grid.png`) |
@@ -40,15 +40,16 @@ flowchart LR
 
 ---
 
-## Authoritative 10 Classes (`configs/classes.txt`)
+## Authoritative Class Schema (`configs/classes.txt`, `nc=11`)
 
-| ID | Class Name | ID | Class Name |
+| YOLO ID | Class Name | YOLO ID | Class Name |
 |---:|---|---:|---|
-| `0` | `1: marigold_good` | `5` | `6: beautiful_dianthus_bad` |
-| `1` | `2: marigold_bad` | `6` | `7: persian_violet_good` |
-| `2` | `3: dianthus_good` | `7` | `8: persian_violet_bad` |
-| `3` | `4: dianthus_bad` | `8` | `9: pansy_good` |
-| `4` | `5: beautiful_dianthus_good` | `9` | `10: pansy_bad` |
+| `0` | `0: background` *(reserved placeholder)* | `6` | `6: beautiful_dianthus_bad` |
+| `1` | `1: marigold_good` | `7` | `7: persian_violet_good` |
+| `2` | `2: marigold_bad` | `8` | `8: persian_violet_bad` |
+| `3` | `3: dianthus_good` | `9` | `9: pansy_good` |
+| `4` | `4: dianthus_bad` | `10` | `10: pansy_bad` |
+| `5` | `5: beautiful_dianthus_good` | | |
 
 ---
 

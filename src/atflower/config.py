@@ -39,6 +39,14 @@ class ClassRegistry:
     def as_yolo_names_dict(self) -> dict[int, str]:
         return {idx: name for idx, name in enumerate(self.names)}
 
+    def is_background_class(self, class_id: int) -> bool:
+        return normalize_class_slug(self.names[class_id]) == "background"
+
+    @property
+    def active_class_ids(self) -> tuple[int, ...]:
+        """Class IDs excluding any reserved `0: background` placeholder class."""
+        return tuple(cid for cid in range(self.num_classes) if not self.is_background_class(cid))
+
     def is_good_class(self, class_id: int) -> bool:
         return normalize_class_slug(self.names[class_id]).endswith("_good")
 

@@ -103,7 +103,12 @@ def generate_pretrain_diagnostics(
     for cid in range(registry.num_classes):
         cname = registry.id_to_name(cid)
         species = _species_from_class_name(cname)
-        quality = "Good" if registry.is_good_class(cid) else "Bad"
+        if registry.is_background_class(cid):
+            quality = "Bg"
+        elif registry.is_good_class(cid):
+            quality = "Good"
+        else:
+            quality = "Bad"
         tr_orig = int(split_img_counts["train"][cid])
         tr_aug = int(aug_added_imgs[cid])
         tr_final = tr_orig + tr_aug
@@ -151,15 +156,17 @@ def generate_pretrain_diagnostics(
     te_md5 = {r.md5 for r in splits["test"]}
     leak_count = len((tr_md5 & va_md5) | (tr_md5 & te_md5) | (va_md5 & te_md5))
 
-    # Before & after imbalance ratios
-    tr_orig_nonzero = [r["Train Orig"] for r in per_class_rows if r["Train Orig"] > 0]
-    tr_final_nonzero = [r["Train Final"] for r in per_class_rows if r["Train Final"] > 0]
+    # Before & after imbalance ratios (active flower classes only; exclude reserved 0: background)
+    active_rows = [r for r in per_class_rows if r["Quality"] != "Bg"]
+    bg_rows = [r for r in per_class_rows if r["Quality"] == "Bg"]
+    tr_orig_nonzero = [r["Train Orig"] for r in active_rows if r["Train Orig"] > 0]
+    tr_final_nonzero = [r["Train Final"] for r in active_rows if r["Train Final"] > 0]
     imb_before = (max(tr_orig_nonzero) / min(tr_orig_nonzero)) if tr_orig_nonzero else 1.0
     imb_after = (max(tr_final_nonzero) / min(tr_final_nonzero)) if tr_final_nonzero else 1.0
 
     # Good vs Bad totals (final train)
-    good_total = sum(r["Train Final"] for r in per_class_rows if r["Quality"] == "Good")
-    bad_total = sum(r["Train Final"] for r in per_class_rows if r["Quality"] == "Bad")
+    good_total = sum(r["Train Final"] for r in active_rows if r["Quality"] == "Good")
+    bad_total = sum(r["Train Final"] for r in active_rows if r["Quality"] == "Bad")
     gb_ratio = max(good_total, bad_total) / max(1, min(good_total, bad_total))
 
     # Max flowers/img vs max_det
@@ -171,15 +178,17 @@ def generate_pretrain_diagnostics(
     hsv_s = float(auto_decision.online_params.get("hsv_s", 0.30))
     erasing = float(auto_decision.online_params.get("erasing", 0.15))
 
-    missing_classes = [r["Class Name"] for r in per_class_rows if r["Clean Total"] == 0]
+    missing_classes = [r["Class Name"] for r in active_rows if r["Clean Total"] == 0]
+    bg_note = f" (+{len(bg_rows)} reserved bg, nc={registry.num_classes})" if bg_rows else ""
     health_checks = [
         {
-            "Check": "1. Strict 10-Class Schema",
+            "Check": f"1. Strict {len(active_rows)}-Flower Schema",
             "Status": "PASS" if not missing_classes else "WARN",
             "Detail": (
-                f"All {registry.num_classes} classes present (remapped: {list(qa_report.get('remapped_class_events', {}).keys()) or 'none'})"
+                f"All {len(active_rows)} flower classes present{bg_note} "
+                f"(remapped: {list(qa_report.get('remapped_class_events', {}).keys()) or 'none'})"
                 if not missing_classes
-                else f"Missing classes with 0 images: {missing_classes}"
+                else f"Missing flower classes with 0 images: {missing_classes}"
             ),
         },
         {
@@ -335,7 +344,7 @@ def format_pretrain_log_report(
     lines.extend(
         [
             "",
-            "3) PER-CLASS BREAKDOWN (configs/classes.txt ID 0..9)  [# = Train Orig, : = Offline Aug]:",
+            f"3) PER-CLASS BREAKDOWN (configs/classes.txt ID 0..{len(per_class_rows) - 1})  [# = Train Orig, : = Offline Aug]:",
             f"   {'ID':>2} | {'Class Name':<26} | {'Qual':<4} | {'Clean':>5} | {'Orig':>4} | {'+Aug':>5} | "
             f"{'Final':>5} | {'Mult':>5} | {'Val':>3} | {'Test':>4} | {'Boxes':>5} | Bar",
             "   " + "-" * 106,
@@ -475,8 +484,14 @@ def _plot_class_balance_and_augment(
     added = np.array([r["Train Aug Added"] for r in rows])
     val = np.array([r["Val Imgs"] for r in rows])
     test = np.array([r["Test Imgs"] for r in rows])
-    orig_colors = ["#16a34a" if r["Quality"] == "Good" else "#dc2626" for r in rows]
-    aug_colors = ["#86efac" if r["Quality"] == "Good" else "#fca5a5" for r in rows]
+    orig_colors = [
+        "#94a3b8" if r["Quality"] == "Bg" else ("#16a34a" if r["Quality"] == "Good" else "#dc2626")
+        for r in rows
+    ]
+    aug_colors = [
+        "#cbd5e1" if r["Quality"] == "Bg" else ("#86efac" if r["Quality"] == "Good" else "#fca5a5")
+        for r in rows
+    ]
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 6), dpi=140)
 
@@ -634,6 +649,8 @@ def _plot_good_vs_bad_and_online_policy(
     species_bad: dict[str, int] = defaultdict(int)
     species_order: list[str] = []
     for r in rows:
+        if r["Quality"] == "Bg":
+            continue
         sp = r["Species"]
         if sp not in species_order:
             species_order.append(sp)

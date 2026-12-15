@@ -96,8 +96,11 @@ def _class_rgb_color(class_id: int, registry: ClassRegistry) -> tuple[int, int, 
         (234, 179, 8),
         (217, 70, 239),
     ]
-    if 0 <= class_id < registry.num_classes and registry.is_good_class(class_id):
-        return good_palette[class_id % len(good_palette)]
+    if 0 <= class_id < registry.num_classes:
+        if registry.is_background_class(class_id):
+            return (148, 163, 184)
+        if registry.is_good_class(class_id):
+            return good_palette[class_id % len(good_palette)]
     return bad_palette[class_id % len(bad_palette)]
 
 
