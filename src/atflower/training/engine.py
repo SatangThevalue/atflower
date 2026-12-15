@@ -216,11 +216,17 @@ def train_all_versions(
     epochs_override: int | None = None,
     force_retrain: bool = False,
     base_dir: Path | None = None,
+    mlflow_tracker: Any | None = None,
 ) -> list[ModelTrainSummary]:
     """
     Train YOLOv8, YOLO11, and YOLO26 sequentially on the EXACT same prepared dataset.
     """
     from ultralytics import YOLO  # Lazy import so data/test tools work without GPU/torch
+
+    from atflower.tracking.mlflow_tracker import disable_ultralytics_auto_mlflow
+
+    # Always disable Ultralytics auto-MLflow so raw flower batch images never leak to DagsHub
+    disable_ultralytics_auto_mlflow()
 
     resolved_prepared = prepared_dir or resolve_project_path(pipeline_cfg.dataset.prepared_dir, base_dir)
     resolved_classes = resolve_project_path(pipeline_cfg.dataset.classes_file, base_dir)
@@ -361,20 +367,41 @@ def train_all_versions(
             kwargs["epochs"] = epochs_override
         logger.debug("Ultralytics train kwargs for %s: %s", spec.key, kwargs)
 
+        if mlflow_tracker is not None and getattr(mlflow_tracker, "enabled", False):
+            mlflow_tracker.start_model_run(
+                model_key=spec.key,
+                display_name=spec.display_name,
+                dataset_sha256=dataset_sha256,
+                train_kwargs=kwargs,
+            )
+
         if can_resume:
             resume_ckpt = local_model_dir / "weights" / "last.pt"
             model = YOLO(str(resume_ckpt))
             model.train(resume=True)
         else:
             model = YOLO(spec.weights)
-            # Attach lightweight periodic Drive checkpoint sync callback (best.pt + last.pt + results.csv only!)
-            if local_model_dir.resolve() != persistent_model_dir.resolve():
-                sync_every = max(1, pipeline_cfg.training.sync_every_n_epochs)
+            # Attach lightweight periodic Drive checkpoint sync & optional MLflow epoch logger
+            sync_every = max(1, pipeline_cfg.training.sync_every_n_epochs)
+            need_sync = local_model_dir.resolve() != persistent_model_dir.resolve()
+            need_mlflow = mlflow_tracker is not None and getattr(mlflow_tracker, "enabled", False)
+            if need_sync or need_mlflow:
 
-                def _on_fit_epoch_end(trainer: Any, _src=local_model_dir, _dst=persistent_model_dir, _se=sync_every) -> None:
+                def _on_fit_epoch_end(
+                    trainer: Any,
+                    _src=local_model_dir,
+                    _dst=persistent_model_dir,
+                    _se=sync_every,
+                    _do_sync=need_sync,
+                    _mlf=mlflow_tracker if need_mlflow else None,
+                ) -> None:
                     epoch_num = getattr(trainer, "epoch", 0) + 1
-                    if epoch_num % _se == 0:
+                    if _do_sync and epoch_num % _se == 0:
                         sync_essential_checkpoints(_src, _dst)
+                    if _mlf is not None:
+                        metrics_dict = getattr(trainer, "metrics", None)
+                        if isinstance(metrics_dict, dict):
+                            _mlf.log_metrics_safe(metrics_dict, step=epoch_num)
 
                 model.add_callback("on_fit_epoch_end", _on_fit_epoch_end)
 
@@ -384,6 +411,8 @@ def train_all_versions(
 
         # Final sync back to persistent Shared Drive folder
         sync_directory(local_model_dir, persistent_model_dir)
+        if mlflow_tracker is not None and getattr(mlflow_tracker, "enabled", False):
+            mlflow_tracker.end_model_run(model_dir=persistent_model_dir, elapsed_seconds=elapsed)
 
         final_best = persistent_model_dir / "weights" / "best.pt"
         final_last = persistent_model_dir / "weights" / "last.pt"

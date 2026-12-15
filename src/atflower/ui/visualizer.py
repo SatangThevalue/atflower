@@ -3,12 +3,70 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Iterable, Literal
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from atflower.config import ClassRegistry
+
+
+@dataclass(frozen=True)
+class FocusMetrics:
+    """Manual-focus sharpness result (Laplacian variance) for ZW LRCP FHD USB Camera."""
+
+    score: float
+    status: Literal["SHARP", "SOFT", "BLURRY"]
+    threshold: float
+    advice: str
+
+
+def compute_focus_sharpness(image_rgb: np.ndarray, threshold: float = 120.0) -> FocusMetrics:
+    """
+    Fast (< 2ms) resolution-normalized Laplacian variance focus meter.
+    Helps operators adjust the manual-focus lens of the ZW LRCP FHD USB camera before counting.
+    """
+    if image_rgb is None or image_rgb.size == 0:
+        return FocusMetrics(score=0.0, status="BLURRY", threshold=threshold, advice="No frame")
+
+    arr = np.asarray(image_rgb)
+    if arr.ndim == 3:
+        gray = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]).astype(np.float32)
+    else:
+        gray = arr.astype(np.float32)
+
+    h, w = gray.shape[:2]
+    max_side = max(h, w)
+    if max_side > 640:
+        scale = 640.0 / max_side
+        new_w = max(8, int(round(w * scale)))
+        new_h = max(8, int(round(h * scale)))
+        pil_g = Image.fromarray(np.clip(gray, 0, 255).astype(np.uint8), mode="L")
+        gray = np.asarray(pil_g.resize((new_w, new_h), Image.Resampling.BILINEAR), dtype=np.float32)
+
+    if gray.shape[0] < 3 or gray.shape[1] < 3:
+        var = 0.0
+    else:
+        lap = (
+            gray[:-2, 1:-1]
+            + gray[2:, 1:-1]
+            + gray[1:-1, :-2]
+            + gray[1:-1, 2:]
+            - 4.0 * gray[1:-1, 1:-1]
+        )
+        var = float(np.var(lap))
+
+    score = round(var, 1)
+    if score >= threshold:
+        status: Literal["SHARP", "SOFT", "BLURRY"] = "SHARP"
+        advice = "โฟกัสคมชัด พร้อมตรวจรอยช้ำ"
+    elif score >= threshold * 0.6:
+        status = "SOFT"
+        advice = "โฟกัสเริ่มนุ่ม แนะนำหมุนเลนส์ Manual เล็กน้อย"
+    else:
+        status = "BLURRY"
+        advice = "ภาพเบลอ! กรุณาหมุนเลนส์ Manual ของกล้อง ZW LRCP FHD"
+    return FocusMetrics(score=score, status=status, threshold=threshold, advice=advice)
 
 
 @dataclass(frozen=True)
@@ -117,6 +175,7 @@ def draw_detections_on_rgb(
     model_tag: str = "",
     latency_ms: float | None = None,
     unique_track_count: int | None = None,
+    focus_metrics: FocusMetrics | None = None,
 ) -> np.ndarray:
     """Render annotated RGB NumPy array with boxes, ROI overlay, and Flower Count HUD."""
     pil_img = Image.fromarray(image_rgb.astype(np.uint8), mode="RGB")
@@ -161,12 +220,16 @@ def draw_detections_on_rgb(
 
     if show_hud:
         total = len(detections)
+        good_pct = (100.0 * good_count / total) if total > 0 else 0.0
+        bad_pct = (100.0 * bad_count / total) if total > 0 else 0.0
         parts = []
         if model_tag:
             parts.append(model_tag)
         parts.append(f"TOTAL: {total}")
-        parts.append(f"GOOD: {good_count}")
-        parts.append(f"BAD: {bad_count}")
+        parts.append(f"GOOD: {good_count} ({good_pct:.0f}%)")
+        parts.append(f"BAD: {bad_count} ({bad_pct:.0f}%)")
+        if focus_metrics is not None:
+            parts.append(f"FOCUS: {focus_metrics.status} ({focus_metrics.score:.0f})")
         if unique_track_count is not None:
             parts.append(f"UNIQUE IDs: {unique_track_count}")
         if latency_ms is not None:

@@ -44,8 +44,12 @@ dev = [
     "pytest-cov>=5.0.0",
     "ruff>=0.6.0",
 ]
+mlops = [
+    "mlflow>=2.14.0",
+    "dvc>=3.50.0",
+]
 all = [
-    "atflower[ml,ui,dev]",
+    "atflower[ml,ui,dev,mlops]",
 ]
 
 [project.scripts]

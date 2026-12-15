@@ -41,11 +41,54 @@ def sanitize_slug(value: str, fallback: str = "team", max_len: int = 16) -> str:
     return cleaned[:max_len].strip("_") or fallback
 
 
+def _try_colab_secret(key: str) -> str | None:
+    """Safely read a key from Google Colab Secrets (`google.colab.userdata`) if running on Colab."""
+    try:
+        from google.colab import userdata  # type: ignore[import-not-found]
+
+        val = userdata.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    except Exception:
+        pass
+    return None
+
+
+def get_colab_or_env(
+    keys: tuple[str, ...],
+    explicit: str = "",
+    default: str = "",
+) -> tuple[str, str]:
+    """
+    Resolve a setting with strict priority:
+      1. Explicit non-empty value (e.g., typed in Colab form / CLI flag)
+      2. OS environment variable (`os.environ`)
+      3. Google Colab Secret (`google.colab.userdata`)
+      4. Fallback `default`
+    Returns `(resolved_value, source_label)`.
+    """
+    if explicit and str(explicit).strip():
+        return str(explicit).strip(), "form"
+    for k in keys:
+        env_val = os.environ.get(k)
+        if env_val is not None and env_val.strip():
+            return env_val.strip(), f"env:{k}"
+    for k in keys:
+        sec_val = _try_colab_secret(k)
+        if sec_val:
+            return sec_val, f"colab_secret:{k}"
+    return default, "default"
+
+
 def detect_operator_tag(explicit_operator: str | None = None) -> str:
-    """Detect a clean operator tag from explicit input, env var, or OS user (Colab-safe)."""
+    """Detect a clean operator tag from explicit input, Colab Secrets/env, or OS user."""
     if explicit_operator and explicit_operator.strip():
         return sanitize_slug(explicit_operator)
-    for env_key in ("ATFLOWER_OPERATOR", "USER", "USERNAME"):
+    for k in ("OPERATOR_NAME", "ATFLOWER_OPERATOR"):
+        val, _ = get_colab_or_env((k,))
+        if val and val.lower() != "root":
+            return sanitize_slug(val)
+    for env_key in ("USER", "USERNAME"):
         val = os.environ.get(env_key)
         if val and val.strip() and val.strip().lower() != "root":
             return sanitize_slug(val)
@@ -67,7 +110,7 @@ def extract_model_variant(weights_filename: str, fallback_key: str) -> str:
 
 def generate_experiment_id(
     model_scale: str = "s",
-    hw_arch: str = "hailo8",
+    hw_arch: str = "hailo10h",
     dataset_sha256: str = "",
     operator: str | None = None,
     now_utc: datetime | None = None,
@@ -75,7 +118,7 @@ def generate_experiment_id(
     """Generate a collision-free, human-readable experiment ID for multi-user Shared Drive."""
     ts = (now_utc or datetime.now(timezone.utc)).strftime("%Y%m%d_%H%M%S")
     scale_slug = sanitize_slug(model_scale, fallback="s", max_len=4)
-    hw_slug = sanitize_slug(hw_arch, fallback="hailo8", max_len=10)
+    hw_slug = sanitize_slug(hw_arch, fallback="hailo10h", max_len=10)
     op_slug = detect_operator_tag(operator)
     hash6 = sanitize_slug(dataset_sha256[:6], fallback="nodata", max_len=6) if dataset_sha256 else "nodata"
     return f"exp_{ts}_{scale_slug}_{hw_slug}_{op_slug}_{hash6}"

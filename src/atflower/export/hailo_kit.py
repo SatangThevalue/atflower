@@ -134,6 +134,7 @@ def export_all_versions(
     wheels_dir: Path | None = None,
     local_staging_dir: Path | None = None,
     base_dir: Path | None = None,
+    mlflow_tracker: Any | None = None,
 ) -> dict[str, Any]:
     """
     Export all trained YOLO versions (YOLOv8, YOLO11, YOLO26) to static `.onnx` + Hailo `.hef`
@@ -292,4 +293,6 @@ def export_all_versions(
             hw_arch=pipeline_cfg.export.target_hw_arch,
             notes=f"{len(exported_entries)} model(s) exported",
         )
+    if mlflow_tracker is not None and getattr(mlflow_tracker, "enabled", False):
+        mlflow_tracker.log_export_stage(manifest, exports_dir=exp_exports_dir)
     return manifest

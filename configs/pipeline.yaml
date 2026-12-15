@@ -93,3 +93,20 @@ export:
   hailo_dfc_venv: "/content/hailo_dfc_venv"
   hailo_int8_conf_offset: -0.05           # Recommended runtime conf offset on Hailo INT8 NPU
   parity_sample_images: 5                 # Number of test images used for PyTorch vs ONNX parity check
+
+tracking:
+  mlflow_mode: "auto"                     # "auto" (follow Colab Env/Secrets) | "on" | "off"
+  dagshub_repo_owner: "SatangThevalue"
+  dagshub_repo_name: "atflower"
+  experiment_name: "ATFlower-MultiYOLO-EdibleFlowers"
+  log_non_photo_charts: true              # Upload ONLY statistical charts (01..03, comparison); NEVER flower photos!
+  log_model_weights: false                # Keep large weights on DVC/Drive
+  fallback_local_mlruns: true             # Used when mlflow_mode="on" without DAGSHUB_TOKEN
+
+dvc:
+  mode: "off"                             # "off" | "on" | "auto" (follow ENABLE_DVC Colab Env/Secrets)
+  remote_name: "origin"
+  remote_url: "https://dagshub.com/SatangThevalue/atflower.dvc"
+  auto_pull: false
+  auto_push: false
+  block_dataset_media_push: true          # HARD RULE: Never push flower images or label files to DagsHub!

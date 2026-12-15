@@ -1,0 +1,74 @@
+# =============================================================================
+# ATFlower — Privacy-Safe 4-Stage Reproducible DVC Pipeline
+#
+# STRICT DATA PRIVACY RULE (Zero Flower Photos & Zero Labels on DagsHub):
+#   - Flower images (`data/processed/`, `data/prepared/images/`, `hailo_calib/`,
+#     `augment_preview_grid.png`, `train_batch*.jpg`) and Label Studio `.txt` files
+#     (`data/prepared/labels/`) MUST NEVER be listed in DVC `outs` or pushed to DagsHub.
+#   - All images & labels remain strictly on Restricted Shared Google Drive.
+#   - DagsHub DVC Remote stores ONLY model weights (`.../weights`), `.onnx`/`.hef`
+#     exports, and non-photo statistical reports/manifests.
+# =============================================================================
+
+vars:
+  - configs/pipeline.yaml
+
+stages:
+  prepare:
+    cmd: atflower --config configs/pipeline.yaml prepare
+    deps:
+      - configs/classes.txt
+      - src/atflower/data
+    params:
+      - configs/pipeline.yaml:
+          - project.seed
+          - dataset
+    metrics:
+      - data/prepared/diagnostics/pretrain_health_report.json:
+          cache: false
+      - data/prepared/qa_report.json:
+          cache: false
+
+  train:
+    cmd: atflower --config configs/pipeline.yaml --models configs/models.yaml train
+    deps:
+      - configs/models.yaml
+      - data/prepared/split_manifest.json
+      - src/atflower/training
+    params:
+      - configs/pipeline.yaml:
+          - training
+    outs:
+      - runs/${project.experiment_id}/yolov8/weights
+      - runs/${project.experiment_id}/yolo11/weights
+      - runs/${project.experiment_id}/yolo26/weights
+
+  evaluate:
+    cmd: atflower --config configs/pipeline.yaml --models configs/models.yaml evaluate
+    deps:
+      - runs/${project.experiment_id}/yolov8/weights
+      - runs/${project.experiment_id}/yolo11/weights
+      - runs/${project.experiment_id}/yolo26/weights
+      - src/atflower/evaluation
+    params:
+      - configs/pipeline.yaml:
+          - evaluation
+    metrics:
+      - reports/${project.experiment_id}/comparison_summary.json:
+          cache: false
+    plots:
+      - reports/${project.experiment_id}/model_comparison.csv:
+          cache: false
+
+  export:
+    cmd: atflower --config configs/pipeline.yaml --models configs/models.yaml export --no-hef
+    deps:
+      - runs/${project.experiment_id}/yolov8/weights
+      - runs/${project.experiment_id}/yolo11/weights
+      - runs/${project.experiment_id}/yolo26/weights
+      - src/atflower/export
+    params:
+      - configs/pipeline.yaml:
+          - export
+    outs:
+      - exports/${project.experiment_id}

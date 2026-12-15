@@ -35,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--drive-root", type=Path, default=None, help="Mounted Shared Google Drive workspace root")
     parser.add_argument("--log-level", type=str, default=None, choices=["DEBUG", "INFO", "WARNING", "ERROR"], help="Override logging verbosity (default from pipeline.yaml)")
     parser.add_argument("--log-file", type=Path, default=None, help="Optional file path to save full DEBUG log")
+    parser.add_argument("--mlflow-mode", type=str, default=None, choices=["auto", "on", "off"], help="Toggle MLflow tracking independently (auto | on | off)")
+    parser.add_argument("--dvc-mode", type=str, default=None, choices=["off", "on", "auto"], help="Toggle DVC remote sync independently (off | on | auto)")
 
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -60,16 +62,32 @@ def main(argv: list[str] | None = None) -> int:
     p_exp.add_argument("--no-hef", action="store_true", help="Export ONNX + Hailo Kit only without compiling .hef")
 
     # ui
-    p_ui = sub.add_parser("ui", help="Launch Dual-Mode Gradio 5 Inspection UI (Colab & Local PC)")
+    p_ui = sub.add_parser("ui", help="Launch Dual-Mode Gradio Inspection & API Dispatch UI (Colab, PC & RPi 5 7-inch)")
     p_ui.add_argument("--host", type=str, default="127.0.0.1")
     p_ui.add_argument("--port", type=int, default=7860)
     p_ui.add_argument("--share", action="store_true", help="Enable Gradio public share link (Colab)")
+    p_ui.add_argument(
+        "--mode",
+        type=str,
+        choices=["full_inspector", "kiosk_7inch"],
+        default="full_inspector",
+        help="UI layout mode: 'full_inspector' (6 tabs) or 'kiosk_7inch' (800x480 touchscreen)",
+    )
+    p_ui.add_argument("--api-url", type=str, default="", help="Default external API URL for Send-to-API button")
+    p_ui.add_argument("--api-settings-file", type=Path, default=None, help="Path to local api_settings.json (chmod 600)")
+    p_ui.add_argument("--dispatch-log-dir", type=Path, default=None, help="Directory for dispatch_log.csv")
+    p_ui.add_argument("--device-id", type=str, default="rpi5-aihat2-station01")
+    p_ui.add_argument("--focus-threshold", type=float, default=120.0)
     p_ui.add_argument("--runs-dir", type=Path, default=None)
     p_ui.add_argument("--exports-dir", type=Path, default=None)
     p_ui.add_argument("--reports-dir", type=Path, default=None)
 
     args = parser.parse_args(argv)
     pipeline_cfg = load_pipeline_config(args.config)
+    if args.mlflow_mode is not None:
+        pipeline_cfg.tracking.mlflow_mode = args.mlflow_mode  # type: ignore[assignment]
+    if args.dvc_mode is not None:
+        pipeline_cfg.dvc.mode = args.dvc_mode  # type: ignore[assignment]
     setup_logging(
         level=args.log_level or pipeline_cfg.logging.level,
         log_file=args.log_file,
@@ -191,6 +209,12 @@ def main(argv: list[str] | None = None) -> int:
             host=args.host,
             port=args.port,
             share=args.share,
+            ui_mode=args.mode,
+            api_settings_path=args.api_settings_file,
+            dispatch_log_dir=args.dispatch_log_dir,
+            default_api_url=args.api_url,
+            default_device_id=args.device_id,
+            focus_threshold=args.focus_threshold,
         )
         return 0
 

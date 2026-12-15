@@ -31,11 +31,12 @@
 
 - GitHub Repository เก็บ **เฉพาะโค้ด, คอนฟิก (`configs/`), คู่มือ (`docs/`), สคริปต์ (`scripts/`), `edge_rpi5/`, `notebooks/`, และ `tests/`** เท่านั้น
 - **ห้าม Commit ขึ้น GitHub เด็ดขาด**:
-  - โฟลเดอร์ข้อมูลและผลรัน: `data/`, `runs/`, `exports/`, `reports/`
+  - โฟลเดอร์ข้อมูลและผลรัน: `data/`, `runs/`, `exports/`, `reports/`, `mlruns/`, `mlartifacts/`
   - ไฟล์โมเดลและแพ็กเกจ: `*.pt`, `*.pth`, `*.onnx`, `*.hef`, `*.har`, `*.whl`
   - ไฟล์สื่อขนาดใหญ่: `*.jpg`, `*.jpeg`, `*.png`, `*.mp4`, `*.avi`, `*.zip` (ยกเว้นแผนภาพเอกสารใน `docs/assets/`)
-  - ไฟล์ความลับ: `.env`, `credentials*.json`, `token.json`, GitHub PAT (`ghp_*`), API Keys
+  - ไฟล์ความลับ: `.env`, `credentials*.json`, `token.json`, `api_settings.json`, `.dvc/config.local`, GitHub PAT (`ghp_*`), `DAGSHUB_TOKEN`, API Keys
   - ไฟล์ใดๆ ที่มีขนาดใหญ่กว่า **5 MB**
+- **กฎเหล็ก DagsHub Zero-Images & Zero-Labels Policy**: ห้ามอัปโหลดรูปภาพดอกไม้ (`data/processed/`, `images/`, `hailo_calib/`, `augment_preview_grid.png`, `train_batch*.jpg`, `val_batch*.jpg`) และไฟล์ลาเบล (`labels/*.txt`) ขึ้น **DagsHub** ทั้งทาง **MLflow** และ **DVC** เด็ดขาด — รูปภาพและไฟล์ลาเบลทั้งหมดต้องเก็บเฉพาะบน **Shared Google Drive (Restricted Gmail Team)** เท่านั้น!
 - **Mandatory Pre-Push Gate**: ก่อนรัน `git push` ทุกครั้ง ต้องรันคำสั่งตรวจสอบและต้องผ่าน 100%:
   ```bash
   python3 scripts/check_repo_hygiene.py

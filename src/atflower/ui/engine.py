@@ -22,10 +22,12 @@ logger = get_logger(__name__)
 class DiscoveredModel:
     label: str
     model_key: str
-    format_type: str  # "pt" | "onnx"
+    format_type: str  # "pt" | "onnx" | "hef"
     path: Path
     best_count_conf: float = 0.25
     hailo_int8_conf: float = 0.20
+    runtime_target: str = "colab_pc"  # "colab_pc" | "rpi5_hailo10h"
+    runnable_here: bool = True
 
 
 @dataclass
@@ -34,7 +36,10 @@ class InferenceOutput:
     total_count: int
     good_count: int
     bad_count: int
+    good_pct: float
+    bad_pct: float
     per_class_counts: dict[str, int]
+    per_class_percentages: dict[str, float]
     latency_ms: float
     avg_confidence: float
 
@@ -137,6 +142,8 @@ class ATFlowerInferenceEngine:
                         hailo_int8_conf=cal.get("hailo_int8_conf", 0.20),
                     )
 
+        has_hailo_npu = Path("/dev/hailo0").exists()
+
         if self.exports_dir and self.exports_dir.exists():
             for key in keys:
                 exp_dir = self.exports_dir / key
@@ -154,14 +161,35 @@ class ATFlowerInferenceEngine:
                         path=onnx_file,
                         best_count_conf=cal.get("best_count_conf", 0.25),
                         hailo_int8_conf=cal.get("hailo_int8_conf", 0.20),
+                        runtime_target="colab_pc",
+                        runnable_here=True,
+                    )
+
+                # Discover Hailo-10H / Hailo-8 .hef models (runnable on RPi 5 + AI HAT+ 2)
+                hef_candidates = sorted(exp_dir.glob("*hailo10h*.hef")) or sorted(exp_dir.glob("*.hef"))
+                if hef_candidates:
+                    hef_file = hef_candidates[-1]
+                    cal = self.calibrated_thresholds.get(key, {})
+                    label = f"{key} (Hailo .hef — {hef_file.name})"
+                    discovered[label] = DiscoveredModel(
+                        label=label,
+                        model_key=key,
+                        format_type="hef",
+                        path=hef_file,
+                        best_count_conf=cal.get("best_count_conf", 0.25),
+                        hailo_int8_conf=cal.get("hailo_int8_conf", 0.20),
+                        runtime_target="rpi5_hailo10h",
+                        runnable_here=has_hailo_npu,
                     )
 
         self.discovered_models = discovered
         logger.debug("Discovered %d model(s) for Gradio UI: %s", len(discovered), list(discovered.keys()))
         return discovered
 
-    def list_model_labels(self) -> list[str]:
-        return list(self.discovered_models.keys())
+    def list_model_labels(self, include_non_runnable: bool = False) -> list[str]:
+        if include_non_runnable:
+            return list(self.discovered_models.keys())
+        return [lbl for lbl, spec in self.discovered_models.items() if spec.runnable_here]
 
     def get_calibrated_conf(self, model_label: str, simulate_hailo_int8: bool = False) -> float:
         spec = self.discovered_models.get(model_label)
@@ -171,16 +199,18 @@ class ATFlowerInferenceEngine:
 
     def resolve_class_filter(self, filter_mode: str, selected_classes: list[str] | None = None) -> set[int] | None:
         if filter_mode == "Good Only (*_good)":
-            return {cid for cid in range(self.registry.num_classes) if self.registry.is_good_class(cid)}
+            return {cid for cid in self.registry.active_class_ids if self.registry.is_good_class(cid)}
         if filter_mode == "Bad Only (*_bad)":
-            return {cid for cid in range(self.registry.num_classes) if self.registry.is_bad_class(cid)}
+            return {cid for cid in self.registry.active_class_ids if self.registry.is_bad_class(cid)}
         if filter_mode == "Custom Selection" and selected_classes:
+            wanted = set(selected_classes)
             return {
                 cid
-                for cid in range(self.registry.num_classes)
-                if self.registry.id_to_name(cid) in set(selected_classes)
+                for cid in self.registry.active_class_ids
+                if self.registry.id_to_name(cid) in wanted
             }
-        return None  # All 10 classes
+        # Default: All 10 active flower classes (strictly excluding `0: background`)
+        return set(self.registry.active_class_ids)
 
     def _get_or_load_yolo(self, weight_path: Path) -> Any:
         key = str(weight_path.resolve())
@@ -283,10 +313,21 @@ class ATFlowerInferenceEngine:
         detections: list[DetectionItem],
         latency_ms: float,
     ) -> InferenceOutput:
-        counts: Counter[int] = Counter(d.class_id for d in detections)
+        # Exclude any reserved `0: background` detections from flower counts & percentages
+        flower_dets = [
+            d
+            for d in detections
+            if not (0 <= d.class_id < self.registry.num_classes and self.registry.is_background_class(d.class_id))
+        ]
+        counts: Counter[int] = Counter(d.class_id for d in flower_dets)
+        total = len(flower_dets)
         per_class = {
             self.registry.id_to_name(cid): int(counts[cid])
-            for cid in range(self.registry.num_classes)
+            for cid in self.registry.active_class_ids
+        }
+        per_class_pct = {
+            cname: round((100.0 * cnt / total), 2) if total > 0 else 0.0
+            for cname, cnt in per_class.items()
         }
         good_n = sum(
             cnt
@@ -298,15 +339,20 @@ class ATFlowerInferenceEngine:
             for cid, cnt in counts.items()
             if 0 <= cid < self.registry.num_classes and self.registry.is_bad_class(cid)
         )
+        good_pct = round((100.0 * good_n / total), 2) if total > 0 else 0.0
+        bad_pct = round((100.0 * bad_n / total), 2) if total > 0 else 0.0
         avg_conf = (
-            sum(d.confidence for d in detections) / len(detections) if detections else 0.0
+            sum(d.confidence for d in flower_dets) / total if total else 0.0
         )
         return InferenceOutput(
-            detections=detections,
-            total_count=len(detections),
+            detections=flower_dets,
+            total_count=total,
             good_count=good_n,
             bad_count=bad_n,
+            good_pct=good_pct,
+            bad_pct=bad_pct,
             per_class_counts=per_class,
+            per_class_percentages=per_class_pct,
             latency_ms=round(latency_ms, 2),
             avg_confidence=round(avg_conf, 4),
         )

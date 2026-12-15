@@ -77,7 +77,10 @@ ls -la /dev/hailo0 /dev/video*
 python3 edge_rpi5/flower_counter_rpi5.py \
   --model ./yolo11/atflower_yolo11s_<exp_id>_img640_hailo10h.hef \
   --metadata ./yolo11/metadata.yaml \
-  --source 0
+  --source 0 --width 1280 --height 720 --fullscreen
+
+# 3. หรือเปิดโหมดจอสัมผัส 7 นิ้ว (800x480 Kiosk UI พร้อมปุ่มส่งผลไปที่ API & แท็บ Settings)
+bash edge_rpi5/launch_kiosk_7inch.sh <exp_id> 7860
 ```
 
 > **หมายเหตุสำหรับกล้อง ZW LRCP FHD & จอสัมผัส 7" DSI:**

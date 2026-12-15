@@ -79,7 +79,7 @@ def process_video_source(
     writer = cv2.VideoWriter(str(out_video), fourcc, effective_fps, (width, height))
 
     csv_path = out_root / "frame_flower_counts.csv"
-    class_names = list(engine.registry.names)
+    class_names = [engine.registry.id_to_name(cid) for cid in engine.registry.active_class_ids]
     rows: list[dict[str, Any]] = []
     seen_track_ids: set[int] = set()
     frame_idx = 0

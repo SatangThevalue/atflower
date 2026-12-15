@@ -307,6 +307,25 @@ class ExportConfig(BaseModel):
         return v
 
 
+class TrackingConfig(BaseModel):
+    mlflow_mode: Literal["auto", "on", "off"] = "auto"
+    dagshub_repo_owner: str = "SatangThevalue"
+    dagshub_repo_name: str = "atflower"
+    experiment_name: str = "ATFlower-MultiYOLO-EdibleFlowers"
+    log_non_photo_charts: bool = True
+    log_model_weights: bool = False
+    fallback_local_mlruns: bool = True
+
+
+class DvcConfig(BaseModel):
+    mode: Literal["off", "on", "auto"] = "off"
+    remote_name: str = "origin"
+    remote_url: str = "https://dagshub.com/SatangThevalue/atflower.dvc"
+    auto_pull: bool = False
+    auto_push: bool = False
+    block_dataset_media_push: bool = True
+
+
 class PipelineConfig(BaseModel):
     project: ProjectConfig = Field(default_factory=ProjectConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
@@ -314,6 +333,8 @@ class PipelineConfig(BaseModel):
     training: TrainingConfig = Field(default_factory=TrainingConfig)
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
     export: ExportConfig = Field(default_factory=ExportConfig)
+    tracking: TrackingConfig = Field(default_factory=TrackingConfig)
+    dvc: DvcConfig = Field(default_factory=DvcConfig)
 
 
 class ModelOnnxExportConfig(BaseModel):

@@ -82,6 +82,7 @@ def evaluate_all_versions(
     reports_root: Path | None = None,
     local_staging_dir: Path | None = None,
     base_dir: Path | None = None,
+    mlflow_tracker: Any | None = None,
 ) -> dict[str, Any]:
     """Evaluate all trained YOLO versions (YOLOv8, YOLO11, YOLO26) on the identical `test` split."""
     from ultralytics import YOLO
@@ -237,4 +238,6 @@ def evaluate_all_versions(
     }
 
     write_comparison_reports(summary, exp_reports_dir)
+    if mlflow_tracker is not None and getattr(mlflow_tracker, "enabled", False):
+        mlflow_tracker.log_evaluation_stage(summary, reports_dir=exp_reports_dir)
     return summary

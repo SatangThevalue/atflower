@@ -10,8 +10,9 @@ Any AI coding agent (Antigravity, Claude Code, Codex, Cursor, etc.) working in t
    - Never reorder, rename, or collapse the 11 entries in `configs/classes.txt` (`0: 0: background` reserved placeholder, `1: 1: marigold_good`, ..., `10: 10: pansy_bad`, where every leading number matches its exact YOLO Class ID `0..10`).
    - Always remap incoming Label Studio folders through `ClassRegistry` (by class name slug: e.g., `1_ marigold_good` `0 -> 1`, `10_ pansy_bad` `0 -> 10`, while `2..9` stay `2..9`) without modifying raw files under `data/processed/`.
    - Treat `0: background` (`registry.is_background_class(0)`) as a reserved placeholder (excluded from offline oversampling, missing-class checks, and Good/Bad balance counts).
-2. **Code-Only GitHub Policy**:
-   - NEVER commit `/data/`, `/runs/`, `/exports/`, `/reports/`, `.venv/`, `*.pt`, `*.onnx`, `*.hef`, `*.whl`, `.env`, or files > 5 MB.
+2. **Code-Only GitHub & Zero-Dataset-on-DagsHub Policy**:
+   - NEVER commit `/data/`, `/runs/`, `/exports/`, `/reports/`, `/mlruns/`, `/mlartifacts/`, `.dvc/config.local`, `.dvc/cache/`, `api_settings.json`, `.venv/`, `*.pt`, `*.onnx`, `*.hef`, `*.whl`, `.env`, or files > 5 MB.
+   - **NEVER upload flower images (`data/processed/`, `images/`, `hailo_calib/`, `augment_preview_grid.png`, `train_batch*.jpg`, `val_batch*.jpg`) or label `.txt` files to DagsHub (via MLflow or DVC)** — all dataset images & labels stay strictly on Restricted Shared Google Drive!
    - Always keep root-anchored directory ignores (`/data/`, `/runs/`, etc.) in `.gitignore` so `src/atflower/data/` remains tracked.
    - Always run `python3 scripts/check_repo_hygiene.py` before committing or pushing.
 3. **Single Locked Dataset Across 3 YOLO Versions**:

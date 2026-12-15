@@ -52,7 +52,8 @@ flowchart LR
 | **5. Multi-User Auto-Naming & Ledger** | ตั้งชื่อ `EXPERIMENT_ID` (`exp_<timestamp>_<scale>_<hw>_<user>_<hash6>`), ไฟล์น้ำหนัก `.pt`, `.onnx`, `.hef`, และรายงานอัตโนมัติ พร้อมบันทึกทะเบียนกลาง `03_runs/_TEAM_EXPERIMENTS_LEDGER.csv` ป้องกันทีมเขียนทับกัน |
 | **6. Per-Version `.onnx` & `.hef`** | ส่งออก static `.onnx` (`640×640`, `opset=12`, `dynamic=False`) + ORT Parity Check และคอมไพล์ `.hef` แยกครบทั้ง `YOLOv8`, `YOLO11`, `YOLO26` (พร้อมกฎ `a8_w8` สำหรับ `YOLO26` และ INT8 conf offset `-0.05`) |
 | **7. Structured Logging (`INFO`/`DEBUG`)** | หน้าจอ Colab สะอาดที่ระดับ `INFO`, บันทึก `DEBUG` trace ลง Shared Drive อัตโนมัติ และเปิดดู `DEBUG` สดได้ใน 1 คลิก |
-| **8. Dual-Mode Gradio Inspection UI** | 4 แท็บครบ: Image/Batch Counter, Configurable Video/RTSP (ROI + Stride + ByteTrack + CSV/MP4), Live Webcam Stream, และ 3-Model Side-by-Side Comparison |
+| **8. Dual-Mode Gradio UI & API Dispatch** | โหมด **`full_inspector`** (6 แท็บ รวม **`Flower Inspection & Dispatch`** แสดงคลาส `ID 1..10`, จำนวน, `%`, **Focus Sharpness Meter** สำหรับกล้อง ZW LRCP FHD, **ปุ่มยิงผลไปที่ API**, และแท็บ **Settings** ตั้งค่า API URL) + โหมด **`kiosk_7inch` (`800×480 px`)** สำหรับจอสัมผัส 7" DSI บน RPi 5 |
+| **9. Privacy-Guarded MLflow & DVC** | รองรับ **MLflow** (Parent–Child Runs บน DagsHub + Local Fallback) และ **DVC** (`dvc.yaml` 4 สเตจ) แบบเปิด–ปิดแยกอิสระ (`auto`/`on`/`off`) ผ่าน Colab Env/Secrets พร้อม **Hard Guardrail ห้ามส่งรูปดอกไม้/ลาเบลขึ้น DagsHub 100%** |
 
 ---
 
@@ -103,5 +104,6 @@ python3 scripts/check_repo_hygiene.py
 - **กฎข้อบังคับถาวรของโปรเจค (9 Rules)**: [PROJECT_RULES.md](PROJECT_RULES.md) & [AGENTS.md](AGENTS.md)
 - **เทคนิค YOLO Augmentation & วิธีอ่านกราฟตรวจสุขภาพข้อมูล 4 ชุด**: [docs/AUGMENTATION_TECHNIQUES.md](docs/AUGMENTATION_TECHNIQUES.md)
 - **คู่มือทีมสำหรับใช้งานบน Google Colab & Shared Drive**: [docs/COLAB_TEAM_GUIDE.md](docs/COLAB_TEAM_GUIDE.md)
-- **คู่มือแปลง `.onnx`/`.hef` และนำไปรันบน Raspberry Pi 5 + AI HAT+**: [docs/HAILO_RPI5_GUIDE.md](docs/HAILO_RPI5_GUIDE.md)
+- **คู่มือแปลง `.onnx`/`.hef` และนำไปรันบน Raspberry Pi 5 + AI HAT+ 2 (Hailo-10H) + จอ 7" `800×480`**: [docs/HAILO_RPI5_GUIDE.md](docs/HAILO_RPI5_GUIDE.md)
+- **คู่มือ MLflow + DVC + DagsHub & Colab Env/Secrets (กฎ Zero-Images/Zero-Labels)**: [docs/MLFLOW_DVC_DAGSHUB_GUIDE.md](docs/MLFLOW_DVC_DAGSHUB_GUIDE.md)
 - **คู่มืออัปโหลดเฉพาะโค้ดขึ้น GitHub & กฎ Sync เอกสาร**: [docs/GITHUB_PUBLISH_GUIDE.md](docs/GITHUB_PUBLISH_GUIDE.md)

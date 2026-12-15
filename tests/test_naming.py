@@ -87,3 +87,29 @@ def test_resolve_resume_latest_and_team_ledger(tmp_path: Path) -> None:
     assert rows[0]["stage"] == "evaluate"
     assert rows[0]["winner_model"] == "yolo26"
     assert sanitize_slug("  ") == "team"
+
+
+def test_get_colab_or_env_priority_and_detect_operator(monkeypatch) -> None:
+    from atflower import naming
+
+    monkeypatch.delenv("OPERATOR_NAME", raising=False)
+    monkeypatch.delenv("ATFLOWER_OPERATOR", raising=False)
+    monkeypatch.setattr(naming, "_try_colab_secret", lambda k: "secret_satang" if k == "OPERATOR_NAME" else None)
+
+    # 1. Colab secret used when form & os.environ are empty
+    val, src = naming.get_colab_or_env(("OPERATOR_NAME", "ATFLOWER_OPERATOR"))
+    assert val == "secret_satang"
+    assert src == "colab_secret:OPERATOR_NAME"
+    assert naming.detect_operator_tag() == "secret_satang"
+
+    # 2. os.environ overrides Colab secret
+    monkeypatch.setenv("OPERATOR_NAME", "env_alice")
+    val2, src2 = naming.get_colab_or_env(("OPERATOR_NAME", "ATFLOWER_OPERATOR"))
+    assert val2 == "env_alice"
+    assert src2 == "env:OPERATOR_NAME"
+    assert naming.detect_operator_tag() == "env_alice"
+
+    # 3. Explicit form value overrides os.environ and Colab secret
+    val3, src3 = naming.get_colab_or_env(("OPERATOR_NAME",), explicit="form_bob")
+    assert val3 == "form_bob"
+    assert src3 == "form"

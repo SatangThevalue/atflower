@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """
-Raspberry Pi 5 + AI HAT+ (Hailo-8 / Hailo-8L) Flower Counter Starter Script.
+Raspberry Pi 5 + AI HAT+ 2 (Hailo-10H 40 TOPS INT4 + 8GB RAM) Flower Counter Script.
 
-Loads authoritative 10-class labels from `metadata.yaml` or `configs/classes.txt`,
-runs hardware-accelerated `.hef` inference via Ultralytics/HailoRT (with CPU `.onnx` fallback
-for testing without NPU), and prints real-time Total + Good/Bad + Per-Class flower counts.
+Designed for the ATFlower Prototype Device:
+  - Compute: Raspberry Pi 5 + Raspberry Pi AI HAT+ 2 (Hailo-10H via PCIe)
+  - Camera : ZW LRCP FHD USB Camera (Manual Focus, 1920x1080 / 1280x720)
+  - Display: 7-inch DSI Touchscreen Display (800 x 480 px)
 
-Usage on Raspberry Pi 5 (after `sudo apt install hailo-all`):
+Loads authoritative nc=11 schema from `metadata.yaml` or `configs/classes.txt`
+(auto-skips reserved `0: background`), shows Good/Bad % and live Manual-Focus
+Sharpness score on the HUD, and optionally renders fullscreen for 800x480 DSI screens.
+
+Usage on Raspberry Pi 5:
     python3 edge_rpi5/flower_counter_rpi5.py \
-        --model /path/to/yolo11_hailo8.hef \
-        --metadata /path/to/metadata.yaml \
-        --source 0
+        --model ./yolo11/atflower_yolo11s_<exp_id>_img640_hailo10h.hef \
+        --metadata ./yolo11/metadata.yaml \
+        --source 0 --width 1280 --height 720 --fullscreen
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 import cv2
+import numpy as np
 import yaml
 
 
@@ -40,14 +46,32 @@ def load_metadata(metadata_path: Path | None, classes_file: Path) -> tuple[dict[
     return {i: name for i, name in enumerate(lines)}, 0.20
 
 
+def is_background_label(label: str) -> bool:
+    slug = label.split(":", 1)[-1].strip().lower()
+    return slug == "background"
+
+
+def compute_laplacian_focus(frame_bgr: np.ndarray) -> float:
+    gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape[:2]
+    if max(h, w) > 640:
+        scale = 640.0 / max(h, w)
+        gray = cv2.resize(gray, (max(8, int(w * scale)), max(8, int(h * scale))))
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="ATFlower Raspberry Pi 5 + Hailo AI HAT+ Counter")
-    parser.add_argument("--model", type=Path, required=True, help="Path to compiled .hef (or .onnx/.pt)")
+    parser = argparse.ArgumentParser(description="ATFlower RPi 5 + AI HAT+ 2 (Hailo-10H) Counter")
+    parser.add_argument("--model", type=Path, required=True, help="Path to compiled hailo10h .hef (or .onnx/.pt)")
     parser.add_argument("--metadata", type=Path, default=None, help="Path to exported metadata.yaml")
     parser.add_argument("--classes", type=Path, default=Path("configs/classes.txt"), help="Fallback classes.txt")
-    parser.add_argument("--source", type=str, default="0", help="Camera index (0), video file, or RTSP URL")
+    parser.add_argument("--source", type=str, default="0", help="USB camera index (0 for ZW LRCP FHD), video, or RTSP")
+    parser.add_argument("--width", type=int, default=1280, help="USB camera capture width (1920 or 1280)")
+    parser.add_argument("--height", type=int, default=720, help="USB camera capture height (1080 or 720)")
     parser.add_argument("--conf", type=float, default=None, help="Override confidence threshold")
     parser.add_argument("--imgsz", type=int, default=640, help="Inference resolution")
+    parser.add_argument("--focus-threshold", type=float, default=120.0, help="Manual-focus sharpness threshold")
+    parser.add_argument("--fullscreen", action="store_true", help="Fullscreen window for 7-inch DSI 800x480 screen")
     parser.add_argument("--headless", action="store_true", help="Disable cv2.imshow GUI window")
     args = parser.parse_args()
 
@@ -56,19 +80,30 @@ def main() -> int:
 
     from ultralytics import YOLO
 
-    print(f"[RPi5 ATFlower] Loading {args.model} (conf={conf_thr:.2f}, classes={len(names)})...")
+    print(f"[RPi5 AI HAT+ 2] Loading {args.model} (conf={conf_thr:.2f}, classes={len(names)})...")
     model = YOLO(str(args.model))
 
     src = int(args.source) if args.source.isdigit() else args.source
     cap = cv2.VideoCapture(src)
     if not cap.isOpened():
         raise SystemExit(f"ERROR: Could not open video/camera source: {args.source}")
+    if isinstance(src, int):
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
+
+    win_name = "ATFlower RPi5 AI HAT+ 2 (Hailo-10H)"
+    if not args.headless and args.fullscreen:
+        cv2.namedWindow(win_name, cv2.WINDOW_NORMAL)
+        cv2.setWindowProperty(win_name, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
 
     try:
         while True:
             ok, frame = cap.read()
             if not ok:
                 break
+
+            focus_score = compute_laplacian_focus(frame)
+            focus_tag = "SHARP" if focus_score >= args.focus_threshold else "BLUR"
 
             t0 = time.perf_counter()
             results = model.predict(source=frame, imgsz=args.imgsz, conf=conf_thr, verbose=False)
@@ -85,8 +120,10 @@ def main() -> int:
                     strict=True,
                 ):
                     cid = int(cid_val)
-                    counts[cid] += 1
                     label = names.get(cid, str(cid))
+                    if is_background_label(label):
+                        continue
+                    counts[cid] += 1
                     color = (40, 200, 60) if label.lower().endswith("_good") else (40, 60, 230)
                     x1, y1, x2, y2 = map(int, xyxy)
                     cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
@@ -103,14 +140,18 @@ def main() -> int:
             total = sum(counts.values())
             good_n = sum(v for k, v in counts.items() if names.get(k, "").lower().endswith("_good"))
             bad_n = sum(v for k, v in counts.items() if names.get(k, "").lower().endswith("_bad"))
-            hud = f"Total: {total} | Good: {good_n} | Bad: {bad_n} | {fps:.1f} FPS ({dt_ms:.1f} ms)"
-            cv2.rectangle(frame, (8, 8), (680, 46), (20, 20, 20), -1)
-            cv2.putText(frame, hud, (16, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+            good_pct = (100.0 * good_n / total) if total > 0 else 0.0
+            hud = (
+                f"Total:{total} | Good:{good_n}({good_pct:.0f}%) | Bad:{bad_n} | "
+                f"Focus:{focus_tag}({focus_score:.0f}) | {fps:.1f}FPS"
+            )
+            cv2.rectangle(frame, (8, 8), (min(frame.shape[1] - 8, 780), 44), (20, 20, 20), -1)
+            cv2.putText(frame, hud, (14, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 255, 255), 2)
 
             if args.headless:
                 print(hud)
             else:
-                cv2.imshow("ATFlower RPi5 Hailo Counter", frame)
+                cv2.imshow(win_name, frame)
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break
     finally:

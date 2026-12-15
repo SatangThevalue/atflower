@@ -51,8 +51,17 @@
 credentials*.json
 *secret*.json
 token.json
+api_settings.json
 *.pem
 *.key
+
+# --- MLflow & DVC Local Cache / Private Auth (NEVER commit to GitHub!) ---
+/mlruns/
+/mlartifacts/
+mlflow.db
+.dvc/cache/
+.dvc/tmp/
+.dvc/config.local
 
 # --- Python / Packaging / Virtual Environments ---
 __pycache__/

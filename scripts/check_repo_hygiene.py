@@ -55,6 +55,8 @@ FORBIDDEN_TOP_DIRS = {
     "weights",
     "checkpoints",
     "hailo_kit",
+    "mlruns",
+    "mlartifacts",
     ".venv",
     "venv",
     "hailo_dfc_venv",
@@ -65,6 +67,12 @@ ALLOWED_IMAGE_PREFIXES = ("docs/assets/",)
 FORBIDDEN_FILENAMES = {
     ".env",
     "token.json",
+    "api_settings.json",
+    "mlflow.db",
+}
+
+FORBIDDEN_REL_PATHS = {
+    ".dvc/config.local",
 }
 
 SECRET_PATTERNS = [
@@ -173,6 +181,9 @@ def check_repo_hygiene(
         if top_dir in FORBIDDEN_TOP_DIRS:
             violations.append(f"[FORBIDDEN_DIR] {rel} (directory '{top_dir}/' must never be in Git)")
 
+        if rel in FORBIDDEN_REL_PATHS or rel.startswith((".dvc/cache/", ".dvc/tmp/")):
+            violations.append(f"[SECRET_FILE] {rel} (private DVC auth/cache must never be committed)")
+
         if path.name in FORBIDDEN_FILENAMES or (
             path.name.startswith(".env.") and path.name != ".env.example"
         ):
@@ -197,6 +208,16 @@ def check_repo_hygiene(
             for label, pattern in SECRET_PATTERNS:
                 if pattern.search(content):
                     violations.append(f"[SECRET_TOKEN] {rel} matched pattern '{label}'")
+
+    # Enforce Zero-Images & Zero-Labels in DVC outs (DagsHub privacy rule)
+    if explicit_files is None:
+        try:
+            sys.path.insert(0, str(repo_root / "src"))
+            from atflower.tracking.dvc_helper import validate_dvc_no_dataset_leak
+
+            violations.extend(validate_dvc_no_dataset_leak(repo_root))
+        except Exception:
+            pass
 
     return violations
 

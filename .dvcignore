@@ -1,0 +1,16 @@
+# HARD PRIVACY RULE: Never allow flower images, labels, or raw dataset archives in DVC!
+data/processed/
+data/prepared/images/
+data/prepared/labels/
+data/prepared/hailo_calib/
+**/augment_preview_grid.png
+**/train_batch*.jpg
+**/val_batch*.jpg
+**/*.jpg
+**/*.jpeg
+**/*.webp
+**/*.bmp
+**/*.tar
+.venv/
+mlruns/
+mlartifacts/
