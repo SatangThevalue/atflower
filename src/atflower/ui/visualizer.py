@@ -21,10 +21,19 @@ class FocusMetrics:
     advice: str
 
 
-def compute_focus_sharpness(image_rgb: np.ndarray, threshold: float = 120.0) -> FocusMetrics:
+def compute_focus_sharpness(
+    image_rgb: np.ndarray,
+    threshold: float = 120.0,
+    detections: Iterable["DetectionItem"] | None = None,
+) -> FocusMetrics:
     """
-    Fast (< 2ms) resolution-normalized Laplacian variance focus meter.
-    Helps operators adjust the manual-focus lens of the ZW LRCP FHD USB camera before counting.
+    Fast (< 3ms) white-tray-safe Laplacian variance focus meter for ZW LRCP FHD USB Camera.
+
+    Plain white/solid inspection trays occupy 80-95% of the frame when only a few flowers are
+    present, diluting full-frame Laplacian variance into false BLURRY warnings.
+    To measure true petal focus:
+      - When `detections` are supplied, computes sharpness directly on the detected flower crops.
+      - Otherwise, evaluates a 4x4 tile grid and uses the top-25% highest-detail tiles.
     """
     if image_rgb is None or image_rgb.size == 0:
         return FocusMetrics(score=0.0, status="BLURRY", threshold=threshold, advice="No frame")
@@ -35,12 +44,13 @@ def compute_focus_sharpness(image_rgb: np.ndarray, threshold: float = 120.0) -> 
     else:
         gray = arr.astype(np.float32)
 
-    h, w = gray.shape[:2]
-    max_side = max(h, w)
+    orig_h, orig_w = gray.shape[:2]
+    max_side = max(orig_h, orig_w)
+    scale = 1.0
     if max_side > 640:
         scale = 640.0 / max_side
-        new_w = max(8, int(round(w * scale)))
-        new_h = max(8, int(round(h * scale)))
+        new_w = max(8, int(round(orig_w * scale)))
+        new_h = max(8, int(round(orig_h * scale)))
         pil_g = Image.fromarray(np.clip(gray, 0, 255).astype(np.uint8), mode="L")
         gray = np.asarray(pil_g.resize((new_w, new_h), Image.Resampling.BILINEAR), dtype=np.float32)
 
@@ -54,7 +64,45 @@ def compute_focus_sharpness(image_rgb: np.ndarray, threshold: float = 120.0) -> 
             + gray[1:-1, 2:]
             - 4.0 * gray[1:-1, 1:-1]
         )
-        var = float(np.var(lap))
+        lh, lw = lap.shape[:2]
+        full_var = float(np.var(lap))
+        roi_vars: list[float] = []
+
+        if detections is not None:
+            for det in detections:
+                bw = max(1.0, det.x2 - det.x1)
+                bh = max(1.0, det.y2 - det.y1)
+                mx, my = 0.10 * bw, 0.10 * bh
+                x1 = max(0, min(lw - 1, int(round((det.x1 - mx) * scale))))
+                y1 = max(0, min(lh - 1, int(round((det.y1 - my) * scale))))
+                x2 = max(x1 + 1, min(lw, int(round((det.x2 + mx) * scale))))
+                y2 = max(y1 + 1, min(lh, int(round((det.y2 + my) * scale))))
+                patch = lap[y1:y2, x1:x2]
+                if patch.size >= 9:
+                    roi_vars.append(float(np.var(patch)))
+
+        if roi_vars:
+            var = float(np.percentile(roi_vars, 75))
+        else:
+            # 4x4 tile grid: average top-25% detail tiles so empty white trays don't dilute flower sharpness
+            tile_vars: list[float] = []
+            rows, cols = 4, 4
+            for r in range(rows):
+                r0 = (r * lh) // rows
+                r1 = ((r + 1) * lh) // rows
+                for c in range(cols):
+                    c0 = (c * lw) // cols
+                    c1 = ((c + 1) * lw) // cols
+                    tile = lap[r0:r1, c0:c1]
+                    if tile.size >= 9:
+                        tile_vars.append(float(np.var(tile)))
+            if tile_vars:
+                tile_vars.sort(reverse=True)
+                top_k = max(1, len(tile_vars) // 4)
+                top_var = float(np.mean(tile_vars[:top_k]))
+                var = max(full_var, top_var)
+            else:
+                var = full_var
 
     score = round(var, 1)
     if score >= threshold:

@@ -266,3 +266,54 @@ def test_user_agnostic_multi_bundle_model_discovery(repo_root: Path, tmp_path: P
     s_ncnn = next(lbl for lbl in runnable if "[exp_scale_s] yolov8 (NCNN Pi5" in lbl)
     assert engine.get_calibrated_conf(s_ncnn, simulate_hailo_int8=False) == 0.30
     assert engine.get_calibrated_conf(s_ncnn, simulate_hailo_int8=True) == 0.25
+
+
+def test_white_tray_focus_sharpness_and_kiosk_confirm_modal(repo_root: Path) -> None:
+    from atflower.ui.api_client import ApiSettings, build_inspection_payload
+    from atflower.ui.gradio_app import (
+        render_kiosk_class_list_html,
+        render_kiosk_confirm_modal_html,
+        render_kiosk_kpi_cards,
+    )
+    from atflower.ui.visualizer import compute_focus_sharpness
+
+    # 1. White-paper tray (92% uniform white) with 2 sharp flowers in the middle
+    tray = np.full((640, 640, 3), 245, dtype=np.uint8)
+    # Sharp high-frequency flower texture inside a small 80x80 patch
+    patch = np.zeros((80, 80, 3), dtype=np.uint8)
+    patch[::2, ::2] = [200, 30, 80]
+    patch[1::2, 1::2] = [60, 140, 40]
+    tray[280:360, 280:360] = patch
+
+    f_tiles = compute_focus_sharpness(tray, threshold=120.0)
+    assert f_tiles.status == "SHARP" and f_tiles.score >= 120.0
+
+    det_flower = DetectionItem(3, "3: dianthus_good", 0.91, 280, 280, 360, 360)
+    f_crop = compute_focus_sharpness(tray, threshold=120.0, detections=[det_flower])
+    assert f_crop.status == "SHARP" and f_crop.score >= 120.0
+
+    # Genuinely blurry tray still flags BLURRY
+    blurry = np.full((640, 640, 3), 240, dtype=np.uint8)
+    assert compute_focus_sharpness(blurry, threshold=120.0).status == "BLURRY"
+
+    # 2. Kiosk 800x480 HTML cards + Confirm Modal (with double-submit warning)
+    reg = load_class_registry(repo_root / "configs" / "classes.txt")
+    engine = ATFlowerInferenceEngine(classes_file=repo_root / "configs" / "classes.txt")
+    out = engine.summarize_detections([det_flower, DetectionItem(0, "0: background", 0.99, 0, 0, 10, 10)], 142.0)
+
+    kpi_html = render_kiosk_kpi_cards(out)
+    assert "รวมทั้งหมด" in kpi_html and "100.0%" in kpi_html
+
+    cls_html = render_kiosk_class_list_html(out, reg)
+    assert "3: dianthus_good" in cls_html
+    assert "0: background" not in cls_html
+
+    cfg = ApiSettings(api_url="https://api.example.com/v1/flower-counts", device_id="rpi5-01")
+    payload = build_inspection_payload(out, reg, "yolov8", "yolov8s", 0.30, f_crop, cfg)
+    modal_first = render_kiosk_confirm_modal_html(payload, cfg, already_sent=False)
+    assert "ยืนยันการส่งข้อมูลรับซื้อไปที่ API" in modal_first
+    assert "https://api.example.com/v1/flower-counts" in modal_first
+    assert "เคยกดส่งไปที่ API สำเร็จแล้ว" not in modal_first
+
+    modal_repeat = render_kiosk_confirm_modal_html(payload, cfg, already_sent=True)
+    assert "เคยกดส่งไปที่ API สำเร็จแล้ว" in modal_repeat

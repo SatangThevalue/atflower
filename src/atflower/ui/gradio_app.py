@@ -15,6 +15,7 @@ Modes:
 
 from __future__ import annotations
 
+import html
 import json
 import tempfile
 from pathlib import Path
@@ -44,14 +45,334 @@ from atflower.ui.visualizer import (
 
 _KIOSK_800X480_STYLE = """
 <style>
-.gradio-container { max-width: 800px !important; padding: 6px 8px !important; }
-button.primary, button.secondary { min-height: 48px !important; font-size: 16px !important; font-weight: 700 !important; }
-.atflower-kpi { background: #0f172a; color: #f8fafc; border-radius: 10px; padding: 10px 12px; font-size: 15px; line-height: 1.45; }
-.atflower-kpi .big { font-size: 22px; font-weight: 800; }
+html, body { margin: 0 !important; padding: 0 !important; background: #0b1120 !important; overflow-x: hidden !important; }
+footer, .built-with { display: none !important; }
+.gradio-container, .gradio-container .contain, .gradio-container main {
+    --layout-gap: 6px !important;
+    --block-padding: 4px !important;
+    --panel-padding: 4px !important;
+    max-width: 800px !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    padding: 3px 6px !important;
+    overflow-x: hidden !important;
+}
+.gradio-container .tabs, .gradio-container .tab-wrapper { gap: 4px !important; margin: 0 !important; padding: 0 !important; }
+.gradio-container .tab-nav { margin-bottom: 4px !important; gap: 4px !important; padding: 0 !important; }
+.gradio-container .tab-nav button {
+    padding: 4px 10px !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    min-height: 30px !important;
+}
+.gradio-container .tabitem { padding: 2px 0 0 0 !important; border: none !important; }
+.gradio-container .html-container { padding: 0 !important; }
+.atflower-kiosk-row { gap: 8px !important; align-items: stretch !important; }
+.atflower-kiosk-col { gap: 5px !important; min-width: 0 !important; }
+.atflower-status-strip {
+    background: #111c33;
+    border: 1px solid #243452;
+    color: #e2e8f0;
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.atflower-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+.atflower-kpi-card {
+    border-radius: 9px;
+    padding: 5px 6px;
+    text-align: center;
+    line-height: 1.15;
+    border: 1px solid rgba(255,255,255,0.08);
+}
+.atflower-kpi-total { background: #172554; color: #eff6ff; border-color: #3b82f6; }
+.atflower-kpi-good  { background: #052e16; color: #dcfce7; border-color: #22c55e; }
+.atflower-kpi-bad   { background: #450a0a; color: #fee2e2; border-color: #ef4444; }
+.atflower-kpi-label { font-size: 12px; opacity: 0.92; font-weight: 700; white-space: nowrap; }
+.atflower-kpi-val   { font-size: 21px; font-weight: 900; margin-top: 1px; }
+.atflower-kpi-sub   { font-size: 11.5px; opacity: 0.9; font-weight: 700; }
+.atflower-cls-card {
+    background: #0f172a;
+    border: 1px solid #1e293b;
+    border-radius: 9px;
+    padding: 6px 9px;
+    height: 146px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    color: #f1f5f9;
+}
+.atflower-cls-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #94a3b8;
+    margin-bottom: 5px;
+    display: flex;
+    justify-content: space-between;
+}
+.atflower-cls-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 7px;
+    margin-bottom: 4px;
+    border-radius: 6px;
+    background: #162035;
+    font-size: 13.5px;
+    gap: 6px;
+}
+.atflower-cls-name {
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.atflower-cls-nums {
+    white-space: nowrap;
+    font-weight: 800;
+    font-size: 13.5px;
+}
+.atflower-cls-empty {
+    color: #94a3b8;
+    font-size: 13px;
+    text-align: center;
+    padding: 32px 6px;
+    line-height: 1.45;
+}
 .atflower-good { color: #4ade80; font-weight: 800; }
-.atflower-bad { color: #f87171; font-weight: 800; }
+.atflower-bad  { color: #f87171; font-weight: 800; }
+.atflower-api-bar {
+    background: #111827;
+    border: 1px solid #1f2937;
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 12.5px;
+    color: #cbd5e1;
+    min-height: 26px;
+    display: flex;
+    align-items: center;
+}
+#atflower-kiosk-actions button {
+    min-height: 44px !important;
+    font-size: 15px !important;
+    font-weight: 800 !important;
+    border-radius: 9px !important;
+}
+#atflower-kiosk-left-actions button {
+    min-height: 38px !important;
+    font-size: 13.5px !important;
+    font-weight: 700 !important;
+    border-radius: 9px !important;
+}
+#atflower-confirm-modal {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    background: rgba(2, 6, 23, 0.84) !important;
+    z-index: 9999 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 10px !important;
+}
+#atflower-confirm-card {
+    width: 660px !important;
+    max-width: 95vw !important;
+    max-height: 452px !important;
+    background: #0f172a !important;
+    border: 2px solid #38bdf8 !important;
+    border-radius: 14px !important;
+    padding: 14px 18px !important;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7) !important;
+    overflow-y: auto !important;
+}
+#atflower-confirm-btns button {
+    min-height: 48px !important;
+    font-size: 15px !important;
+    font-weight: 800 !important;
+    border-radius: 10px !important;
+}
 </style>
 """
+
+
+def _short_model_badge(model_label: str | None) -> str:
+    """Shorten a long discovered model label into a compact badge for the 800x480 status strip."""
+    if not model_label:
+        return "ยังไม่ได้เลือกโมเดล"
+    low = model_label.lower()
+    if "hailo" in low or ".hef" in low:
+        fmt = "Hailo-10H"
+    elif "ncnn" in low:
+        fmt = "NCNN"
+    elif "onnx" in low:
+        fmt = "ONNX"
+    elif ".pt" in low or "pytorch" in low:
+        fmt = "PyTorch"
+    else:
+        fmt = "YOLO"
+    for key, nice in (("yolov8", "YOLOv8"), ("yolo11", "YOLO11"), ("yolo26", "YOLO26")):
+        if key in low:
+            return f"{nice} ({fmt})"
+    return f"{model_label[:22]} ({fmt})"
+
+
+def render_kiosk_status_strip(
+    model_label: str | None,
+    focus: FocusMetrics | None = None,
+    latency_ms: float | None = None,
+) -> str:
+    model_txt = html.escape(_short_model_badge(model_label))
+    if focus is not None:
+        icon = {"SHARP": "🟢", "SOFT": "🟡", "BLURRY": "🔴"}.get(focus.status, "⚪")
+        th_lbl = {"SHARP": "คมชัด", "SOFT": "นุ่ม", "BLURRY": "เบลอ"}.get(focus.status, focus.status)
+        right = f"{icon} โฟกัส{th_lbl} ({focus.score:.0f})"
+        if latency_ms is not None:
+            right += f" • {latency_ms:.0f}ms"
+    else:
+        right = "🟢 พร้อมถ่ายภาพ/นับดอกไม้"
+    return (
+        f"<div class='atflower-status-strip'>"
+        f"<span>⚡ {model_txt}</span>"
+        f"<span>{right}</span>"
+        f"</div>"
+    )
+
+
+def render_kiosk_kpi_cards(res: InferenceOutput | None) -> str:
+    if res is None:
+        total, good, bad, gpct, bpct = 0, 0, 0, 0.0, 0.0
+    else:
+        total, good, bad = res.total_count, res.good_count, res.bad_count
+        gpct, bpct = res.good_pct, res.bad_pct
+    return (
+        "<div class='atflower-kpi-grid'>"
+        f"<div class='atflower-kpi-card atflower-kpi-total'>"
+        f"<div class='atflower-kpi-label'>🌸 รวมทั้งหมด</div>"
+        f"<div class='atflower-kpi-val'>{total}</div>"
+        f"<div class='atflower-kpi-sub'>ดอก</div></div>"
+        f"<div class='atflower-kpi-card atflower-kpi-good'>"
+        f"<div class='atflower-kpi-label'>✅ ดอกดี</div>"
+        f"<div class='atflower-kpi-val'>{good}</div>"
+        f"<div class='atflower-kpi-sub'>{gpct:.1f}%</div></div>"
+        f"<div class='atflower-kpi-card atflower-kpi-bad'>"
+        f"<div class='atflower-kpi-label'>❌ ดอกเสีย</div>"
+        f"<div class='atflower-kpi-val'>{bad}</div>"
+        f"<div class='atflower-kpi-sub'>{bpct:.1f}%</div></div>"
+        "</div>"
+    )
+
+
+def render_kiosk_class_list_html(res: InferenceOutput | None, registry: Any) -> str:
+    """Render 100%-width color-coded class count rows (zero horizontal scroll, excludes 0: background)."""
+    if res is None:
+        return (
+            "<div class='atflower-cls-card'>"
+            "<div class='atflower-cls-title'><span>รายการคลาสที่พบ (ID 1..10)</span><span>จำนวน / %</span></div>"
+            "<div class='atflower-cls-empty'>1. ถ่ายหรืออัปโหลดภาพดอกไม้ฝั่งซ้าย<br/>2. แตะปุ่ม <b>🔍 1. นับดอกไม้</b> เพื่อตรวจนับ</div>"
+            "</div>"
+        )
+
+    rows_html: list[str] = []
+    for cid in registry.active_class_ids:
+        cname = registry.id_to_name(cid)
+        cnt = int(res.per_class_counts.get(cname, 0))
+        if cnt <= 0:
+            continue
+        pct = float(res.per_class_percentages.get(cname, 0.0))
+        is_good = registry.is_good_class(cid)
+        dot = "🟢" if is_good else "🔴"
+        cls_color = "atflower-good" if is_good else "atflower-bad"
+        rows_html.append(
+            f"<div class='atflower-cls-row'>"
+            f"<span class='atflower-cls-name'>{dot} {html.escape(cname)}</span>"
+            f"<span class='atflower-cls-nums {cls_color}'>{cnt} ดอก ({pct:.1f}%)</span>"
+            f"</div>"
+        )
+
+    if not rows_html:
+        body = "<div class='atflower-cls-empty'>ไม่พบดอกไม้ในภาพนี้ (0 ดอก) — ลองปรับแสงหรือโฟกัสแล้วนับใหม่</div>"
+    else:
+        body = "".join(rows_html)
+
+    return (
+        "<div class='atflower-cls-card'>"
+        f"<div class='atflower-cls-title'><span>รายการคลาสที่พบ ({len(rows_html)} คลาส)</span>"
+        f"<span>Avg Conf {res.avg_confidence:.2f}</span></div>"
+        f"{body}</div>"
+    )
+
+
+def render_kiosk_confirm_modal_html(
+    payload: dict[str, Any],
+    settings: ApiSettings,
+    already_sent: bool = False,
+) -> str:
+    """Build centered confirmation popup body shown before dispatching counts to the purchasing API."""
+    summary = payload.get("summary") or {}
+    total = int(summary.get("total_count", 0))
+    good = int(summary.get("good_count", 0))
+    bad = int(summary.get("bad_count", 0))
+    gpct = float(summary.get("good_pct", 0.0))
+    bpct = float(summary.get("bad_pct", 0.0))
+
+    warn_html = ""
+    if already_sent:
+        warn_html = (
+            "<div style='background:#422006;border:1px solid #f59e0b;color:#fde68a;"
+            "border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13px;font-weight:700;'>"
+            "⚠️ ถาดนี้เคยกดส่งไปที่ API สำเร็จแล้ว! ยืนยันว่าต้องการส่งซ้ำหรือไม่?</div>"
+        )
+    if not settings.api_url.strip():
+        warn_html += (
+            "<div style='background:#450a0a;border:1px solid #ef4444;color:#fecaca;"
+            "border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13px;font-weight:700;'>"
+            "❌ ยังไม่ได้ตั้งค่า API URL — กรุณาไปตั้งค่าในแท็บ ⚙️ โมเดล & ตั้งค่า ก่อนส่ง</div>"
+        )
+
+    cls_items = [c for c in (payload.get("classes") or []) if int(c.get("count", 0)) > 0]
+    cls_lines = "".join(
+        f"<div style='display:flex;justify-content:space-between;padding:4px 8px;"
+        f"background:#162035;border-radius:6px;margin-bottom:4px;font-size:14px;'>"
+        f"<span>{'🟢' if c.get('quality') == 'good' else '🔴'} {html.escape(str(c.get('class_name')))}</span>"
+        f"<b class=\"{'atflower-good' if c.get('quality') == 'good' else 'atflower-bad'}\">"
+        f"{int(c.get('count', 0))} ดอก ({float(c.get('percentage', 0.0)):.1f}%)</b></div>"
+        for c in cls_items
+    ) or "<div style='color:#94a3b8;font-size:13px;padding:6px;'>ไม่พบคลาสดอกไม้ (0 ดอก)</div>"
+
+    url_disp = html.escape(settings.api_url.strip() or "(ยังไม่ได้ตั้งค่า API URL)")
+    dev_disp = html.escape(settings.device_id)
+    mdl_disp = html.escape(_short_model_badge(str(payload.get("model_label", ""))))
+    return (
+        "<div style='color:#f8fafc;'>"
+        "<div style='font-size:18px;font-weight:900;margin-bottom:8px;color:#38bdf8;'>"
+        "📤 ยืนยันการส่งข้อมูลรับซื้อไปที่ API</div>"
+        f"{warn_html}"
+        "<div style='font-size:12px;color:#cbd5e1;margin-bottom:8px;line-height:1.45;'>"
+        f"<b>ปลายทาง ({html.escape(settings.http_method)}):</b> <code>{url_disp}</code><br/>"
+        f"<b>เครื่อง:</b> {dev_disp} &nbsp;|&nbsp; <b>โมเดล:</b> {mdl_disp}</div>"
+        "<div class='atflower-kpi-grid' style='margin-bottom:8px;'>"
+        f"<div class='atflower-kpi-card atflower-kpi-total'><div class='atflower-kpi-label'>🌸 รวม</div>"
+        f"<div class='atflower-kpi-val'>{total}</div></div>"
+        f"<div class='atflower-kpi-card atflower-kpi-good'><div class='atflower-kpi-label'>✅ ดี</div>"
+        f"<div class='atflower-kpi-val'>{good} <span style='font-size:13px;'>({gpct:.1f}%)</span></div></div>"
+        f"<div class='atflower-kpi-card atflower-kpi-bad'><div class='atflower-kpi-label'>❌ เสีย</div>"
+        f"<div class='atflower-kpi-val'>{bad} <span style='font-size:13px;'>({bpct:.1f}%)</span></div></div>"
+        "</div>"
+        f"<div style='max-height:115px;overflow-y:auto;'>{cls_lines}</div>"
+        "</div>"
+    )
 
 _FULL_INSPECTOR_STYLE = """
 <style>
@@ -237,7 +558,6 @@ def build_gradio_app(
             return None, "<div class='atflower-kpi'>กรุณาอัปโหลดภาพหรือถ่ายภาพจากกล้องก่อนกดนับดอกไม้</div>", pd.DataFrame(), pd.DataFrame(), "{}", None
         weight_path, tag = engine.resolve_weight_path(model_label, custom_weight)
         eff_conf = max(0.05, float(conf) - 0.05) if hailo_sim else float(conf)
-        focus = compute_focus_sharpness(image_rgb, threshold=focus_threshold)
         allowed = engine.resolve_class_filter("All 10 Flower Classes", None)
         res = engine.predict_rgb(
             image_rgb=image_rgb,
@@ -247,6 +567,7 @@ def build_gradio_app(
             imgsz=int(imgsz),
             allowed_class_ids=allowed,
         )
+        focus = compute_focus_sharpness(image_rgb, threshold=focus_threshold, detections=res.detections)
         annotated = draw_detections_on_rgb(
             image_rgb=image_rgb,
             detections=res.detections,
@@ -582,13 +903,13 @@ def build_gradio_app(
         return outputs_img[0], outputs_img[1], outputs_img[2], pd.DataFrame(rows)
 
     # =========================================================================
-    # MODE B: 7-INCH DSI TOUCHSCREEN KIOSK (800 x 480 px)
+    # MODE B: 7-INCH DSI TOUCHSCREEN KIOSK (800 x 480 px — ZERO-SCROLL + CONFIRM MODAL)
     # =========================================================================
     if ui_mode == "kiosk_7inch":
         hw_badge = engine.get_hardware_status_badge()
         init_kiosk_conf = engine.get_calibrated_conf(default_model, False) if default_model else 0.25
 
-        def _kiosk_refresh_models(current_model: str | None) -> tuple[Any, float, str]:
+        def _kiosk_refresh_models(current_model: str | None) -> tuple[Any, float, str, str]:
             engine.refresh_models()
             choices = engine.list_model_labels(include_non_runnable=False)
             selected = current_model if current_model in choices else (choices[0] if choices else None)
@@ -598,19 +919,210 @@ def build_gradio_app(
                 gr.update(choices=choices, value=selected),
                 new_conf,
                 f"{badge} | พบ {len(choices)} โมเดลพร้อมรัน",
+                render_kiosk_status_strip(selected),
             )
 
-        def _kiosk_on_model_change(model_label: str | None, hailo_sim: bool) -> float:
-            if not model_label:
-                return 0.25
-            return engine.get_calibrated_conf(model_label, simulate_hailo_int8=hailo_sim)
+        def _kiosk_on_model_change(model_label: str | None, hailo_sim: bool) -> tuple[float, str]:
+            conf_val = engine.get_calibrated_conf(model_label, simulate_hailo_int8=hailo_sim) if model_label else 0.25
+            return conf_val, render_kiosk_status_strip(model_label)
+
+        def _kiosk_count_handler(
+            image_rgb: np.ndarray | None,
+            model_label: str | None,
+            custom_weight: str | None,
+            conf: float,
+            iou: float,
+            imgsz: int,
+            hailo_sim: bool,
+            note: str,
+            settings_dict: dict[str, Any],
+        ) -> tuple[Any, Any, Any, str, str, str, str, pd.DataFrame, str, dict[str, Any] | None, bool, bool]:
+            if image_rgb is None:
+                return (
+                    gr.update(visible=True),
+                    gr.update(visible=False, value=None),
+                    gr.update(visible=False),
+                    render_kiosk_status_strip(model_label),
+                    render_kiosk_kpi_cards(None),
+                    render_kiosk_class_list_html(None, engine.registry),
+                    "<div class='atflower-api-bar'>⚠️ กรุณาถ่ายภาพหรืออัปโหลดภาพดอกไม้ฝั่งซ้ายก่อนกดนับ</div>",
+                    _species_df(None),
+                    "{}",
+                    None,
+                    False,
+                    False,
+                )
+
+            weight_path, tag = engine.resolve_weight_path(model_label, custom_weight)
+            eff_conf = max(0.05, float(conf) - 0.05) if hailo_sim else float(conf)
+            allowed = engine.resolve_class_filter("All 10 Flower Classes", None)
+            res = engine.predict_rgb(
+                image_rgb=image_rgb,
+                weight_path=weight_path,
+                conf=eff_conf,
+                iou=float(iou),
+                imgsz=int(imgsz),
+                allowed_class_ids=allowed,
+            )
+            focus = compute_focus_sharpness(image_rgb, threshold=focus_threshold, detections=res.detections)
+            annotated = draw_detections_on_rgb(
+                image_rgb=image_rgb,
+                detections=res.detections,
+                registry=engine.registry,
+                show_hud=True,
+                model_tag=_short_model_badge(tag),
+                latency_ms=res.latency_ms,
+                focus_metrics=focus,
+            )
+            cfg = ApiSettings.model_validate(settings_dict or initial_api_settings.model_dump())
+            payload = build_inspection_payload(
+                inference_out=res,
+                registry=engine.registry,
+                model_key=_model_key_from_label(model_label, tag),
+                model_label=tag,
+                conf_used=eff_conf,
+                focus_metrics=focus,
+                settings=cfg,
+                note=note or "",
+            )
+            status_bar = (
+                f"<div class='atflower-api-bar'>✅ นับเสร็จแล้ว ({res.total_count} ดอก) — "
+                f"แตะ <b>📤 2. ส่งผล API</b> เพื่อยืนยันส่ง</div>"
+            )
+            # Option A: hide input camera, show annotated detection result full-size!
+            return (
+                gr.update(visible=False),
+                gr.update(visible=True, value=annotated),
+                gr.update(visible=True, value="👁️ ดูภาพต้นฉบับ"),
+                render_kiosk_status_strip(tag, focus=focus, latency_ms=res.latency_ms),
+                render_kiosk_kpi_cards(res),
+                render_kiosk_class_list_html(res, engine.registry),
+                status_bar,
+                _species_df(payload),
+                json.dumps(payload, indent=2, ensure_ascii=False),
+                payload,
+                False,  # already_sent reset for new count
+                True,   # showing_result = True
+            )
+
+        def _kiosk_new_tray(model_label: str | None) -> tuple[Any, Any, Any, str, str, str, str, dict[str, Any] | None, bool, bool]:
+            return (
+                gr.update(visible=True, value=None),
+                gr.update(visible=False, value=None),
+                gr.update(visible=False),
+                render_kiosk_status_strip(model_label),
+                render_kiosk_kpi_cards(None),
+                render_kiosk_class_list_html(None, engine.registry),
+                "<div class='atflower-api-bar'>📷 พร้อมรับถาดใหม่ — ถ่ายภาพแล้วกด <b>🔍 1. นับดอกไม้</b></div>",
+                None,
+                False,
+                False,
+            )
+
+        def _kiosk_toggle_view(showing_result: bool) -> tuple[Any, Any, Any, bool]:
+            if showing_result:
+                return (
+                    gr.update(visible=True),
+                    gr.update(visible=False),
+                    gr.update(value="🏷️ ดูผลตีกรอบ"),
+                    False,
+                )
+            return (
+                gr.update(visible=False),
+                gr.update(visible=True),
+                gr.update(value="👁️ ดูภาพต้นฉบับ"),
+                True,
+            )
+
+        def _kiosk_open_confirm(
+            payload: dict[str, Any] | None,
+            settings_dict: dict[str, Any],
+            already_sent: bool,
+        ) -> tuple[Any, str, str]:
+            if not payload:
+                return (
+                    gr.update(visible=False),
+                    "",
+                    "<div class='atflower-api-bar'>⚠️ ยังไม่มีผลนับ — กรุณากด <b>🔍 1. นับดอกไม้</b> ก่อนส่ง API</div>",
+                )
+            cfg = ApiSettings.model_validate(settings_dict or initial_api_settings.model_dump())
+            modal_html = render_kiosk_confirm_modal_html(payload, cfg, already_sent=already_sent)
+            return gr.update(visible=True), modal_html, "<div class='atflower-api-bar'>⏳ รอยืนยันการส่งข้อมูลในหน้าต่าง Popup...</div>"
+
+        def _kiosk_cancel_confirm() -> tuple[Any, str]:
+            return gr.update(visible=False), "<div class='atflower-api-bar'>↩️ ยกเลิกการส่ง — ตรวจสอบยอดใหม่ได้</div>"
+
+        def _kiosk_confirm_dispatch(
+            payload: dict[str, Any] | None,
+            settings_dict: dict[str, Any],
+        ) -> tuple[Any, str, str | None, bool]:
+            if not payload:
+                return gr.update(visible=False), "<div class='atflower-api-bar'>⚠️ ไม่พบข้อมูลผลนับ</div>", None, False
+            cfg = ApiSettings.model_validate(settings_dict or initial_api_settings.model_dump())
+            payload_to_send = {**payload, "device_id": cfg.device_id}
+            res = send_inspection_to_api(payload_to_send, cfg)
+            log_file = append_dispatch_log(dispatch_csv_path, payload_to_send, res)
+            if res.success:
+                bar = (
+                    f"<div class='atflower-api-bar' style='border-color:#22c55e;color:#86efac;'>"
+                    f"✅ ส่ง API สำเร็จ (HTTP {res.status_code}, {res.elapsed_ms} ms) — กด <b>📷 ถาดใหม่</b> ได้เลย</div>"
+                )
+                return gr.update(visible=False), bar, str(log_file), True
+            err_txt = html.escape(str(res.error or "Unknown error"))
+            bar = (
+                f"<div class='atflower-api-bar' style='border-color:#ef4444;color:#fca5a5;'>"
+                f"❌ ส่งไม่สำเร็จ: {err_txt} (สำรองลง CSV แล้ว)</div>"
+            )
+            return gr.update(visible=False), bar, str(log_file), False
 
         with gr.Blocks(title="ATFlower — 7-inch Inspection & Dispatch (800×480)") as demo:
             gr.HTML(_KIOSK_800X480_STYLE)
             api_state = gr.State(initial_api_settings.model_dump())
             latest_payload = gr.State(None)
+            already_sent_state = gr.State(False)
+            showing_result_state = gr.State(False)
 
-            with gr.Tab("ตรวจนับ & ส่ง API (800×480)"):
+            # ---- TAB 1: Zero-Scroll 800x480 Flower Inspection ----
+            with gr.Tab("🌸 ตรวจนับดอกไม้"):
+                with gr.Row(elem_classes=["atflower-kiosk-row"]):
+                    # Left Column: Option A Single Auto-Switching Image Area
+                    with gr.Column(scale=5, elem_classes=["atflower-kiosk-col"]):
+                        k_in = gr.Image(
+                            sources=["webcam", "upload"],
+                            type="numpy",
+                            label="📷 กล้อง ZW LRCP FHD / อัปโหลดภาพ",
+                            height=332,
+                            visible=True,
+                        )
+                        k_out = gr.Image(
+                            type="numpy",
+                            label="🏷️ ผลตรวจจับ YOLO (เขียว=ดี / แดง=เสีย)",
+                            height=332,
+                            visible=False,
+                        )
+                        with gr.Row(elem_id="atflower-kiosk-left-actions"):
+                            k_new_tray_btn = gr.Button("📷 ถาดใหม่ / ล้างภาพ", variant="secondary", size="sm")
+                            k_toggle_btn = gr.Button("👁️ ดูภาพต้นฉบับ", variant="secondary", size="sm", visible=False)
+
+                    # Right Column: 1-Line Status + 3 KPI Cards + Clean Class List + 2 Big Action Buttons
+                    with gr.Column(scale=5, elem_classes=["atflower-kiosk-col"]):
+                        k_status_strip = gr.HTML(render_kiosk_status_strip(default_model))
+                        k_kpi_cards = gr.HTML(render_kiosk_kpi_cards(None))
+                        k_cls_html = gr.HTML(render_kiosk_class_list_html(None, engine.registry))
+                        with gr.Row(elem_id="atflower-kiosk-actions"):
+                            k_count_btn = gr.Button("🔍 1. นับดอกไม้", variant="primary")
+                            k_send_btn = gr.Button("📤 2. ส่งผล API", variant="secondary")
+                        k_api_bar = gr.HTML("<div class='atflower-api-bar'>สถานะ API: พร้อมส่ง (มีหน้าต่างยืนยันก่อนส่ง)</div>")
+
+            # ---- TAB 2: Details, Species Breakdown & Dispatch History ----
+            with gr.Tab("📊 รายละเอียด & ประวัติ"):
+                k_species_df = gr.Dataframe(label="สรุปดี/เสีย แยกรายสายพันธุ์ (%)", interactive=False)
+                with gr.Row():
+                    k_json_preview = gr.Code(label="JSON Payload ล่าสุด", language="json")
+                    k_log_file = gr.File(label="ดาวน์โหลดประวัติ dispatch_log.csv")
+
+            # ---- TAB 3: Model Switcher & API Settings ----
+            with gr.Tab("⚙️ โมเดล & ตั้งค่า"):
                 with gr.Row():
                     k_model_dd = gr.Dropdown(
                         choices=model_choices,
@@ -619,41 +1131,16 @@ def build_gradio_app(
                         scale=7,
                     )
                     k_refresh_btn = gr.Button("🔄 รีเฟรชโมเดล", size="sm", scale=2)
-                k_hw_md = gr.Markdown(f"{hw_badge} | พบ {len(model_choices)} โมเดลพร้อมรัน")
+                k_hw_md = gr.Markdown(f"**Runtime:** {hw_badge} | พบ **{len(model_choices)}** โมเดลพร้อมรัน")
                 with gr.Row():
-                    with gr.Column(scale=5):
-                        k_in = gr.Image(
-                            sources=["webcam", "upload"],
-                            type="numpy",
-                            label="กล้อง ZW LRCP FHD / อัปโหลดภาพ",
-                            height=195,
-                        )
-                        k_out = gr.Image(type="numpy", label="ผลตรวจจับ YOLO", height=195)
-                    with gr.Column(scale=5):
-                        k_kpi = gr.HTML(
-                            "<div class='atflower-kpi'>พร้อมตรวจนับดอกไม้กินได้ (Raspberry Pi 5 + AI HAT+ 2 Hailo-10H)</div>"
-                        )
-                        with gr.Row():
-                            k_count_btn = gr.Button("1. นับดอกไม้", variant="primary")
-                            k_send_btn = gr.Button("2. ส่งผลไป API", variant="secondary")
-                        k_api_status = gr.Markdown("สถานะ API: พร้อมส่ง")
-                        k_cls_df = gr.Dataframe(
-                            label="คลาสที่พบ (ID 1..10) + จำนวน + %",
-                            interactive=False,
-                        )
-                        k_species_df = gr.Dataframe(label="สรุปดี/เสียรายสายพันธุ์", interactive=False)
-                        k_json_hidden = gr.Code(visible=False, language="json")
-                        k_log_file = gr.File(visible=False)
-
-            with gr.Tab("ตั้งค่า (Settings)"):
-                with gr.Row():
-                    k_conf = gr.Slider(0.05, 0.95, value=init_kiosk_conf, step=0.01, label="Confidence (ปรับอัตโนมัติตามรุ่น)")
+                    k_conf = gr.Slider(0.05, 0.95, value=init_kiosk_conf, step=0.01, label="Confidence (ปรับตามรุ่นอัตโนมัติ)")
                     k_iou = gr.Slider(0.10, 0.95, value=0.50, step=0.01, label="IoU")
                 with gr.Row():
                     k_imgsz = gr.Dropdown([640, 960], value=640, label="Image Size")
                     k_hailo_sim = gr.Checkbox(value=False, label="Hailo INT8 (-0.05)")
-                k_custom_w = gr.File(label="อัปโหลดน้ำหนัก (.pt / .onnx / .hef)", type="filepath")
-                k_note = gr.Textbox(label="หมายเหตุ / รหัสล็อต (Optional)", value="")
+                with gr.Row():
+                    k_note = gr.Textbox(label="หมายเหตุ / รหัสล็อต (Optional)", value="")
+                    k_custom_w = gr.File(label="อัปโหลดน้ำหนัก (.pt / .onnx / .hef)", type="filepath")
 
                 gr.Markdown("### ตั้งค่า API ปลายทาง (API Dispatch)")
                 with gr.Row():
@@ -671,27 +1158,78 @@ def build_gradio_app(
                     s_test_btn = gr.Button("ทดสอบ API", variant="secondary")
                 s_msg = gr.Markdown()
 
+            # ---- Centered Touchscreen API Confirmation Popup Modal ----
+            with gr.Column(visible=False, elem_id="atflower-confirm-modal") as k_confirm_modal:
+                with gr.Column(elem_id="atflower-confirm-card"):
+                    k_confirm_body = gr.HTML("")
+                    with gr.Row(elem_id="atflower-confirm-btns"):
+                        k_confirm_cancel_btn = gr.Button("❌ ยกเลิก (กลับไปตรวจใหม่)", variant="secondary")
+                        k_confirm_ok_btn = gr.Button("✅ ยืนยันส่ง API เลย", variant="primary")
+
+            # ---- Event Wiring ----
             k_refresh_btn.click(
                 fn=_kiosk_refresh_models,
                 inputs=[k_model_dd],
-                outputs=[k_model_dd, k_conf, k_hw_md],
+                outputs=[k_model_dd, k_conf, k_hw_md, k_status_strip],
             )
             k_model_dd.change(
                 fn=_kiosk_on_model_change,
                 inputs=[k_model_dd, k_hailo_sim],
-                outputs=k_conf,
+                outputs=[k_conf, k_status_strip],
             )
             k_count_btn.click(
-                fn=lambda im, ml, cw, cf, io, sz, hs, nt, st: _run_inspection_and_prepare_payload(
-                    im, ml, cw, cf, io, sz, hs, nt, st, only_detected_table=True
-                ),
+                fn=_kiosk_count_handler,
                 inputs=[k_in, k_model_dd, k_custom_w, k_conf, k_iou, k_imgsz, k_hailo_sim, k_note, api_state],
-                outputs=[k_out, k_kpi, k_cls_df, k_species_df, k_json_hidden, latest_payload],
+                outputs=[
+                    k_in,
+                    k_out,
+                    k_toggle_btn,
+                    k_status_strip,
+                    k_kpi_cards,
+                    k_cls_html,
+                    k_api_bar,
+                    k_species_df,
+                    k_json_preview,
+                    latest_payload,
+                    already_sent_state,
+                    showing_result_state,
+                ],
+            )
+            k_new_tray_btn.click(
+                fn=_kiosk_new_tray,
+                inputs=[k_model_dd],
+                outputs=[
+                    k_in,
+                    k_out,
+                    k_toggle_btn,
+                    k_status_strip,
+                    k_kpi_cards,
+                    k_cls_html,
+                    k_api_bar,
+                    latest_payload,
+                    already_sent_state,
+                    showing_result_state,
+                ],
+            )
+            k_toggle_btn.click(
+                fn=_kiosk_toggle_view,
+                inputs=[showing_result_state],
+                outputs=[k_in, k_out, k_toggle_btn, showing_result_state],
             )
             k_send_btn.click(
-                fn=_dispatch_latest_payload,
+                fn=_kiosk_open_confirm,
+                inputs=[latest_payload, api_state, already_sent_state],
+                outputs=[k_confirm_modal, k_confirm_body, k_api_bar],
+            )
+            k_confirm_cancel_btn.click(
+                fn=_kiosk_cancel_confirm,
+                inputs=[],
+                outputs=[k_confirm_modal, k_api_bar],
+            )
+            k_confirm_ok_btn.click(
+                fn=_kiosk_confirm_dispatch,
                 inputs=[latest_payload, api_state],
-                outputs=[k_api_status, k_log_file],
+                outputs=[k_confirm_modal, k_api_bar, k_log_file, already_sent_state],
             )
             s_save_btn.click(
                 fn=_save_settings_handler,
