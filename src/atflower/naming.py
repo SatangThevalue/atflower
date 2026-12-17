@@ -163,6 +163,10 @@ def find_latest_experiment_id(
     return candidates[0][1]
 
 
+# Backwards-compatible alias for notebook standalone export cells
+resolve_latest_experiment_id = find_latest_experiment_id
+
+
 def _is_experiment_incomplete(exp_dir: Path) -> bool:
     for key in ("yolov8", "yolo11", "yolo26"):
         state_file = exp_dir / key / "run_state.json"

@@ -132,3 +132,27 @@ def test_models_registry_with_scale(repo_root: Path) -> None:
     assert [m.weights for m in medium.enabled_models()] == ["yolov8m.pt", "yolo11m.pt", "yolo26m.pt"]
     large = m_cfg.with_scale("l")
     assert [m.weights for m in large.enabled_models()] == ["yolov8l.pt", "yolo11l.pt", "yolo26l.pt"]
+
+
+def test_all_notebook_atflower_imports_exist(repo_root: Path) -> None:
+    """Ensure every `from atflower... import ...` in Colab notebooks resolves cleanly."""
+    import ast
+    import importlib
+    import json
+
+    nb_files = sorted((repo_root / "notebooks").glob("*.ipynb"))
+    assert nb_files
+    for nb_path in nb_files:
+        nb = json.loads(nb_path.read_text(encoding="utf-8"))
+        for idx, cell in enumerate(nb["cells"]):
+            if cell.get("cell_type") != "code":
+                continue
+            lines = [ln for ln in cell.get("source", []) if not ln.lstrip().startswith(("!", "%"))]
+            tree = ast.parse("".join(lines))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("atflower"):
+                    mod = importlib.import_module(node.module)
+                    for alias in node.names:
+                        assert hasattr(mod, alias.name), (
+                            f"{nb_path.name} cell[{idx}]: missing '{alias.name}' in '{node.module}'"
+                        )
