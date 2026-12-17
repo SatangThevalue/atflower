@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,13 @@ def _extract_primary_numpy_output(raw_out: Any) -> np.ndarray | None:
     """Extract the primary tensor as a float32 numpy array from Ultralytics PyTorch forward output."""
     if raw_out is None:
         return None
+    if isinstance(raw_out, dict):
+        for preferred in ("one2one", "one2many"):
+            if preferred in raw_out:
+                return _extract_primary_numpy_output(raw_out[preferred])
+        if raw_out:
+            return _extract_primary_numpy_output(next(iter(raw_out.values())))
+        return None
     if isinstance(raw_out, (tuple, list)):
         if not raw_out:
             return None
@@ -68,6 +76,41 @@ def _extract_primary_numpy_output(raw_out: Any) -> np.ndarray | None:
         return raw_out.detach().cpu().float().numpy()
     if isinstance(raw_out, np.ndarray):
         return raw_out.astype(np.float32, copy=False)
+    return None
+
+
+def compare_primary_outputs(
+    pt_out: np.ndarray | None,
+    ort_out: np.ndarray,
+) -> tuple[float, float] | None:
+    """
+    Compute `(max_abs_diff, mean_abs_diff)` between PyTorch and ONNXRuntime primary outputs.
+
+    Handles both:
+      1. Exact shape match (YOLOv8 / YOLO11 `(1, 15, 8400)`)
+      2. End-to-end NMS-free detection tensors with differing top-K cap (YOLO26 `(1, 300, 6)` vs `(1, 1000, 6)`)
+    """
+    if pt_out is None:
+        return None
+    pt_arr = np.asarray(pt_out, dtype=np.float32)
+    ort_arr = np.asarray(ort_out, dtype=np.float32)
+
+    if pt_arr.shape == ort_arr.shape:
+        diff = np.abs(pt_arr - ort_arr)
+        return float(diff.max()), float(diff.mean())
+
+    # End-to-end (1, K, 6) or (K, 6) where PyTorch and ONNX use different K (e.g. 300 vs 1000)
+    pt_2d = pt_arr[0] if (pt_arr.ndim == 3 and pt_arr.shape[0] == 1) else pt_arr
+    ort_2d = ort_arr[0] if (ort_arr.ndim == 3 and ort_arr.shape[0] == 1) else ort_arr
+    if pt_2d.ndim == 2 and ort_2d.ndim == 2 and pt_2d.shape[1] == 6 and ort_2d.shape[1] == 6:
+        k = min(pt_2d.shape[0], ort_2d.shape[0])
+        if k == 0:
+            return None
+        pt_sorted = pt_2d[np.argsort(-pt_2d[:, 4])][:k]
+        ort_sorted = ort_2d[np.argsort(-ort_2d[:, 4])][:k]
+        diff = np.abs(pt_sorted - ort_sorted)
+        return float(diff.max()), float(diff.mean())
+
     return None
 
 
@@ -92,11 +135,11 @@ def _compute_pytorch_vs_ort_parity(
                 ort_out = np.asarray(ort_session.run(None, {input_name: arr})[0], dtype=np.float32)
                 pt_raw = pt_model(torch.from_numpy(arr))
                 pt_out = _extract_primary_numpy_output(pt_raw)
-                if pt_out is None or pt_out.shape != ort_out.shape:
+                cmp = compare_primary_outputs(pt_out, ort_out)
+                if cmp is None:
                     continue
-                diff = np.abs(pt_out - ort_out)
-                max_diffs.append(float(diff.max()))
-                mean_diffs.append(float(diff.mean()))
+                max_diffs.append(cmp[0])
+                mean_diffs.append(cmp[1])
 
         if not max_diffs:
             return {
@@ -179,26 +222,33 @@ def export_model_to_onnx(
     sample_images: list[Path] | None = None,
     output_filename: str | None = None,
 ) -> OnnxExportResult:
-    """Export trained `.pt` checkpoint to static `.onnx` and verify via ONNXRuntime + PyTorch parity."""
+    """
+    Export trained `.pt` checkpoint to static `.onnx` and verify via ONNXRuntime + PyTorch parity.
+
+    Stages `best.pt` into a local temp directory before calling `YOLO().export(...)` so Ultralytics
+    never writes duplicate intermediate `best.onnx` files into `03_runs/.../weights/` on Shared Drive.
+    """
     from ultralytics import YOLO
 
     output_dir.mkdir(parents=True, exist_ok=True)
     kwargs = build_onnx_export_kwargs(export_cfg, model_spec)
     logger.debug("ONNX export kwargs for %s: %s", model_spec.key, kwargs)
 
-    model = YOLO(str(weights_pt))
-    exported_file = Path(model.export(**kwargs))
-
     target_onnx = output_dir / (output_filename or f"{model_spec.key}.onnx")
-    if exported_file.resolve() != target_onnx.resolve():
+    with tempfile.TemporaryDirectory(prefix=f"atflower_onnx_{model_spec.key}_") as tmp_dir:
+        staged_pt = Path(tmp_dir) / weights_pt.name
+        shutil.copy2(weights_pt, staged_pt)
+        model = YOLO(str(staged_pt))
+        exported_file = Path(model.export(**kwargs))
         shutil.copy2(exported_file, target_onnx)
 
-    parity = verify_onnx_runtime(
-        onnx_path=target_onnx,
-        imgsz=export_cfg.imgsz,
-        sample_images=sample_images,
-        weights_pt=weights_pt,
-    )
+        parity = verify_onnx_runtime(
+            onnx_path=target_onnx,
+            imgsz=export_cfg.imgsz,
+            sample_images=sample_images,
+            weights_pt=staged_pt,
+        )
+
     (output_dir / "parity_report.json").write_text(
         json.dumps(parity, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -224,7 +274,7 @@ def export_model_to_ncnn(
     """
     Export trained `.pt` checkpoint to ARM64 NCNN (`_ncnn_model/` folder) for fast Raspberry Pi 5 CPU
     inference (~2.5-3x faster than FP32 ONNX — immediately usable before Hailo DFC v5.x `.hef`).
-    Fail-safe: returns `status="failed"` rather than aborting ONNX/HEF export if `ncnn` is unavailable.
+    Stages `best.pt` on local temp disk so `03_runs/.../weights/` on Shared Drive stays clean.
     """
     if not export_cfg.export_ncnn:
         return NcnnExportResult(
@@ -241,18 +291,20 @@ def export_model_to_ncnn(
     try:
         from ultralytics import YOLO
 
-        model = YOLO(str(weights_pt))
-        exported_path = Path(model.export(format="ncnn", imgsz=export_cfg.imgsz, half=False))
-        if not exported_path.is_dir():
-            return NcnnExportResult(
-                model_key=model_spec.key,
-                status="failed",
-                ncnn_dir=None,
-                size_mb=0.0,
-                message=f"Expected NCNN directory output, got: {exported_path}",
-            )
+        with tempfile.TemporaryDirectory(prefix=f"atflower_ncnn_{model_spec.key}_") as tmp_dir:
+            staged_pt = Path(tmp_dir) / weights_pt.name
+            shutil.copy2(weights_pt, staged_pt)
+            model = YOLO(str(staged_pt))
+            exported_path = Path(model.export(format="ncnn", imgsz=export_cfg.imgsz))
+            if not exported_path.is_dir():
+                return NcnnExportResult(
+                    model_key=model_spec.key,
+                    status="failed",
+                    ncnn_dir=None,
+                    size_mb=0.0,
+                    message=f"Expected NCNN directory output, got: {exported_path}",
+                )
 
-        if exported_path.resolve() != target_dir.resolve():
             if target_dir.exists():
                 shutil.rmtree(target_dir)
             shutil.copytree(exported_path, target_dir)

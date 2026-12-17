@@ -20,7 +20,7 @@ from atflower.export.hef_exporter import (
     generate_alls_script,
     inspect_hailo_dfc_wheel,
 )
-from atflower.export.onnx_exporter import build_onnx_export_kwargs
+from atflower.export.onnx_exporter import build_onnx_export_kwargs, compare_primary_outputs
 from atflower.ui.hailo_runtime import decode_hailo_outputs
 
 
@@ -219,3 +219,21 @@ def test_decode_hailo_outputs_formats() -> None:
     )
     assert len(dets2) == 1
     assert dets2[0][0] == 9 and abs(dets2[0][1] - 0.77) < 1e-4
+
+
+def test_compare_primary_outputs_handles_yolo26_end2end_shapes() -> None:
+    # Exact shape match (YOLOv8 / YOLO11)
+    a = np.ones((1, 15, 10), dtype=np.float32)
+    b = a + 0.005
+    exact = compare_primary_outputs(a, b)
+    assert exact is not None
+    assert abs(exact[0] - 0.005) < 1e-5
+
+    # End-to-end differing top-K cap (YOLO26 PyTorch 300 vs ONNX 1000)
+    pt_e2e = np.zeros((1, 300, 6), dtype=np.float32)
+    ort_e2e = np.zeros((1, 1000, 6), dtype=np.float32)
+    pt_e2e[0, 0] = [10.0, 20.0, 100.0, 120.0, 0.92, 1.0]
+    ort_e2e[0, 5] = [10.01, 20.0, 100.0, 120.0, 0.92, 1.0]
+    e2e_cmp = compare_primary_outputs(pt_e2e, ort_e2e)
+    assert e2e_cmp is not None
+    assert abs(e2e_cmp[0] - 0.01) < 1e-4
