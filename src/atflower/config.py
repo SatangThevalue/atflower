@@ -295,6 +295,9 @@ class ExportConfig(BaseModel):
     simplify: bool = True
     dynamic: bool = False
     compile_hef: bool = True
+    export_ncnn: bool = True
+    build_rpi5_bundle: bool = True
+    rpi5_bundle_models: Literal["all", "winner_only"] = "all"
     hailo_dfc_venv: str = "/content/hailo_dfc_venv"
     hailo_int8_conf_offset: float = Field(default=-0.05, ge=-0.30, le=0.10)
     parity_sample_images: int = Field(default=5, ge=1)

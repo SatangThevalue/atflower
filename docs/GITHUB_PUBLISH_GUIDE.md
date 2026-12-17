@@ -11,7 +11,7 @@ Repository หลักของโปรเจคคือ **Public Repository*
 |---|---|
 | `src/atflower/**` (รวม `src/atflower/data/`) | `/data/` (`01_raw_processed/` 1.71 GB, `02_prepared_dataset/`) |
 | `configs/classes.txt`, `configs/*.yaml` | `/runs/` (`03_runs/` — `*.pt`, `_TEAM_EXPERIMENTS_LEDGER.csv`) |
-| `notebooks/*.ipynb`, `scripts/*`, `edge_rpi5/*` | `/exports/` (`04_exports/` — `*.onnx`, `*.hef`, `*.alls`) |
+| `notebooks/*.ipynb`, `scripts/*`, `edge_rpi5/*` | `/exports/` (`04_exports/` — `*.onnx`, `*_ncnn_model/`, `*.ncnn.bin`, `*.hef`, `*.alls`, `atflower_rpi5_deploy_*.zip`) |
 | `PROJECT_RULES.md`, `AGENTS.md`, `README.md`, `docs/*`, `tests/*` | `/reports/` (`05_reports/`), `99_tools/hailo_wheels/*.whl` |
 | `.gitignore`, `.gitattributes`, `.env.example`, `pyproject.toml` | `.env`, API Keys, Credentials, ไฟล์สื่อขนาดใหญ่ (> 5 MB) |
 

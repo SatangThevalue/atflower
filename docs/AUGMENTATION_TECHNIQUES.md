@@ -49,14 +49,14 @@
 ก่อนกดรันหมวด 6 (Train) ให้ตรวจเช็กสิ่งต่อไปนี้:
 
 1. **8-Point Health Scorecard**:
-   - ต้องไม่มีข้อใดเป็น **`FAIL`** (โดยเฉพาะข้อ 2 `Zero Val/Test Leakage` และข้อ 1 `Strict 10-Class Schema`)
+   - ต้องไม่มีข้อใดเป็น **`FAIL`** (โดยเฉพาะข้อ 2 `Zero Val/Test Leakage` และข้อ 1 `Strict 11-Class Schema (nc=11: 0: background + 1..10 ดอกไม้)`)
    - หากมี **`WARN`** ให้ดูรายละเอียดในคอลัมน์ `Detail` เช่น มีภาพเสียหรือมีคลาสที่กรอบเล็กกว่า 16px เกิน 10%
 2. **กราฟ 1 (`01_class_balance_and_augment.png`)**:
    - แท่งสีทึบคือภาพต้นฉบับ, แท่งลายเฉียงคือภาพที่ Offline Augment เติมให้ — ทุกคลาสควรแตะเส้นประ `Auto Target Floor` เสมอกัน และแผงขวาต้องเห็น `Val` กับ `Test` ครบทั้ง 10 คลาส
 3. **กราฟ 2 (`02_anomaly_and_bbox_diagnostics.png`)**:
    - **2A Funnel**: ตรวจยอดภาพที่ถูกตัดซ้ำ (`Dups dropped`) และกรอบจิ๋ว (`Micro-boxes filtered`)
    - **2B Density**: เช็กจำนวนดอกไม้สูงสุดต่อภาพเทียบกับ `max_det=300`
-   - **2C Effective BBox Size (640px)**: จุดส่วนใหญ่ควรอยู่เหนือเส้นแดง `16×16 px` (ยืนยันว่า `imgsz=640` คมชัดเพียงพอสำหรับ Hailo NPU)
+   - **2C Effective BBox Size (640px)**: จุดส่วนใหญ่ควรอยู่เหนือเส้นแดง `16×16 px` (ยืนยันว่า `imgsz=640` คมชัดเพียงพอสำหรับ Hailo-10H AI HAT+ 2 NPU)
    - **2D Spatial Heatmap**: เช็กการกระจายตำแหน่งดอกไม้ในกรอบภาพ
 4. **กราฟ 3 (`03_good_vs_bad_and_online_policy.png`)**:
    - แผงซ้าย: แท่งเขียว (`Good`) กับแท่งแดง (`Bad`) ของแต่ละสายพันธุ์ควรสมดุลใกล้เคียงกัน

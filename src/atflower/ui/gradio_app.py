@@ -585,6 +585,26 @@ def build_gradio_app(
     # MODE B: 7-INCH DSI TOUCHSCREEN KIOSK (800 x 480 px)
     # =========================================================================
     if ui_mode == "kiosk_7inch":
+        hw_badge = engine.get_hardware_status_badge()
+        init_kiosk_conf = engine.get_calibrated_conf(default_model, False) if default_model else 0.25
+
+        def _kiosk_refresh_models(current_model: str | None) -> tuple[Any, float, str]:
+            engine.refresh_models()
+            choices = engine.list_model_labels(include_non_runnable=False)
+            selected = current_model if current_model in choices else (choices[0] if choices else None)
+            new_conf = engine.get_calibrated_conf(selected, False) if selected else 0.25
+            badge = engine.get_hardware_status_badge()
+            return (
+                gr.update(choices=choices, value=selected),
+                new_conf,
+                f"{badge} | พบ {len(choices)} โมเดลพร้อมรัน",
+            )
+
+        def _kiosk_on_model_change(model_label: str | None, hailo_sim: bool) -> float:
+            if not model_label:
+                return 0.25
+            return engine.get_calibrated_conf(model_label, simulate_hailo_int8=hailo_sim)
+
         with gr.Blocks(title="ATFlower — 7-inch Inspection & Dispatch (800×480)") as demo:
             gr.HTML(_KIOSK_800X480_STYLE)
             api_state = gr.State(initial_api_settings.model_dump())
@@ -592,14 +612,23 @@ def build_gradio_app(
 
             with gr.Tab("ตรวจนับ & ส่ง API (800×480)"):
                 with gr.Row():
+                    k_model_dd = gr.Dropdown(
+                        choices=model_choices,
+                        value=default_model,
+                        label="เลือกโมเดล YOLO (YOLOv8 / YOLO11 / YOLO26 — .hef / NCNN / ONNX)",
+                        scale=7,
+                    )
+                    k_refresh_btn = gr.Button("🔄 รีเฟรชโมเดล", size="sm", scale=2)
+                k_hw_md = gr.Markdown(f"{hw_badge} | พบ {len(model_choices)} โมเดลพร้อมรัน")
+                with gr.Row():
                     with gr.Column(scale=5):
                         k_in = gr.Image(
                             sources=["webcam", "upload"],
                             type="numpy",
                             label="กล้อง ZW LRCP FHD / อัปโหลดภาพ",
-                            height=220,
+                            height=195,
                         )
-                        k_out = gr.Image(type="numpy", label="ผลตรวจจับ YOLO", height=220)
+                        k_out = gr.Image(type="numpy", label="ผลตรวจจับ YOLO", height=195)
                     with gr.Column(scale=5):
                         k_kpi = gr.HTML(
                             "<div class='atflower-kpi'>พร้อมตรวจนับดอกไม้กินได้ (Raspberry Pi 5 + AI HAT+ 2 Hailo-10H)</div>"
@@ -618,13 +647,12 @@ def build_gradio_app(
 
             with gr.Tab("ตั้งค่า (Settings)"):
                 with gr.Row():
-                    k_model_dd = gr.Dropdown(choices=model_choices, value=default_model, label="โมเดล YOLO")
-                    k_conf = gr.Slider(0.05, 0.95, value=0.25, step=0.01, label="Confidence")
-                with gr.Row():
+                    k_conf = gr.Slider(0.05, 0.95, value=init_kiosk_conf, step=0.01, label="Confidence (ปรับอัตโนมัติตามรุ่น)")
                     k_iou = gr.Slider(0.10, 0.95, value=0.50, step=0.01, label="IoU")
+                with gr.Row():
                     k_imgsz = gr.Dropdown([640, 960], value=640, label="Image Size")
                     k_hailo_sim = gr.Checkbox(value=False, label="Hailo INT8 (-0.05)")
-                k_custom_w = gr.File(label="อัปโหลดน้ำหนัก (.pt / .onnx)", type="filepath")
+                k_custom_w = gr.File(label="อัปโหลดน้ำหนัก (.pt / .onnx / .hef)", type="filepath")
                 k_note = gr.Textbox(label="หมายเหตุ / รหัสล็อต (Optional)", value="")
 
                 gr.Markdown("### ตั้งค่า API ปลายทาง (API Dispatch)")
@@ -643,6 +671,16 @@ def build_gradio_app(
                     s_test_btn = gr.Button("ทดสอบ API", variant="secondary")
                 s_msg = gr.Markdown()
 
+            k_refresh_btn.click(
+                fn=_kiosk_refresh_models,
+                inputs=[k_model_dd],
+                outputs=[k_model_dd, k_conf, k_hw_md],
+            )
+            k_model_dd.change(
+                fn=_kiosk_on_model_change,
+                inputs=[k_model_dd, k_hailo_sim],
+                outputs=k_conf,
+            )
             k_count_btn.click(
                 fn=lambda im, ml, cw, cf, io, sz, hs, nt, st: _run_inspection_and_prepare_payload(
                     im, ml, cw, cf, io, sz, hs, nt, st, only_detected_table=True
@@ -680,6 +718,7 @@ def build_gradio_app(
             "# ATFlower — การพัฒนาต้นแบบเครื่องตรวจนับและตรวจสอบคุณภาพดอกไม้กินได้\n"
             f"*Target Hardware:* **Raspberry Pi 5 + AI HAT+ 2 (Hailo-10H 40 TOPS, 8GB RAM)** | "
             f"**ZW LRCP FHD USB Camera (Manual Focus)** | **7-inch DSI Touchscreen (800×480)**  \n"
+            f"*Active Runtime:* **{engine.get_hardware_status_badge()}** | "
             f"Active Flower Schema: **10 Classes (`ID 1..10`)** from `{engine.registry.source_path.name}` "
             "(auto-excludes `0: background`; Green = `*_good`, Red/Orange = `*_bad`)."
         )
@@ -688,10 +727,23 @@ def build_gradio_app(
         with gr.Tab("1. Flower Inspection & Dispatch"):
             with gr.Row():
                 with gr.Column(scale=1):
-                    ins_model_dd = gr.Dropdown(choices=model_choices, value=default_model, label="Model Version (.pt / .onnx / .hef)")
-                    ins_custom_w = gr.File(label="Or Upload Custom Weight (.pt / .onnx)", type="filepath")
                     with gr.Row():
-                        ins_conf = gr.Slider(0.05, 0.95, value=0.25, step=0.01, label="Confidence")
+                        ins_model_dd = gr.Dropdown(
+                            choices=model_choices,
+                            value=default_model,
+                            label="Model Version (.hef / NCNN / .onnx / .pt)",
+                            scale=4,
+                        )
+                        ins_refresh_btn = gr.Button("🔄 Refresh", size="sm", scale=1)
+                    ins_custom_w = gr.File(label="Or Upload Custom Weight (.pt / .onnx / .hef)", type="filepath")
+                    with gr.Row():
+                        ins_conf = gr.Slider(
+                            0.05,
+                            0.95,
+                            value=engine.get_calibrated_conf(default_model, False) if default_model else 0.25,
+                            step=0.01,
+                            label="Confidence",
+                        )
                         ins_iou = gr.Slider(0.10, 0.95, value=0.50, step=0.01, label="IoU Threshold")
                     with gr.Row():
                         ins_cal_btn = gr.Button("Use Calibrated Conf", size="sm")
@@ -716,6 +768,15 @@ def build_gradio_app(
                         ins_json_preview = gr.Code(label="JSON Payload ที่จะยิงไปยัง API", language="json")
                         ins_log_csv = gr.File(label="Download dispatch_log.csv")
 
+            def _full_refresh_models(current_model: str | None) -> tuple[Any, float]:
+                engine.refresh_models()
+                choices = engine.list_model_labels(include_non_runnable=False)
+                selected = current_model if current_model in choices else (choices[0] if choices else None)
+                new_conf = engine.get_calibrated_conf(selected, False) if selected else 0.25
+                return gr.update(choices=choices, value=selected), new_conf
+
+            ins_refresh_btn.click(fn=_full_refresh_models, inputs=[ins_model_dd], outputs=[ins_model_dd, ins_conf])
+            ins_model_dd.change(fn=_apply_calibrated, inputs=[ins_model_dd, ins_hailo_sim], outputs=ins_conf)
             ins_cal_btn.click(fn=_apply_calibrated, inputs=[ins_model_dd, ins_hailo_sim], outputs=ins_conf)
             ins_count_btn.click(
                 fn=lambda im, ml, cw, cf, io, sz, hs, nt, st: _run_inspection_and_prepare_payload(

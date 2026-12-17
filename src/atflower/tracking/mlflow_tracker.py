@@ -512,10 +512,27 @@ class ATFlowerMLflowTracker:
         if not self.enabled or self._mlflow is None:
             return
         self.ensure_parent_run()
+        params: dict[str, Any] = {
+            "export.target_hw_arch": manifest.get("target_hw_arch", "hailo10h"),
+        }
+        if manifest.get("rpi5_bundle_zip"):
+            params["export.rpi5_bundle_zip"] = Path(str(manifest["rpi5_bundle_zip"])).name
         for m in manifest.get("models", []):
             mk = m.get("model_key", "unknown")
             parity = m.get("onnx_parity") or {}
+            metrics: dict[str, float] = {}
             if "max_abs_diff" in parity:
-                self.log_metrics_safe({f"export.{mk}.onnx_max_abs_diff": float(parity["max_abs_diff"])})
+                metrics[f"export.{mk}.onnx_max_abs_diff"] = float(parity["max_abs_diff"])
+            if "mean_abs_diff" in parity:
+                metrics[f"export.{mk}.onnx_mean_abs_diff"] = float(parity["mean_abs_diff"])
+            if m.get("onnx_size_mb") is not None:
+                metrics[f"export.{mk}.onnx_size_mb"] = float(m["onnx_size_mb"])
+            if m.get("ncnn_size_mb"):
+                metrics[f"export.{mk}.ncnn_size_mb"] = float(m["ncnn_size_mb"])
+            if metrics:
+                self.log_metrics_safe(metrics)
+            params[f"export.{mk}.ncnn_status"] = str(m.get("ncnn_status", "unknown"))
+            params[f"export.{mk}.hef_status"] = str(m.get("hef_status", "unknown"))
+        self.log_params_safe(params)
         if exports_dir and exports_dir.is_dir():
             self.log_safe_artifact(exports_dir / "deployment_manifest.json", "export")

@@ -36,10 +36,10 @@ flowchart LR
     PREP --> GATE["2. Pre-Training Health Gate (8 Checks + 4 Charts)"]
     GATE --> TRAIN["3. Unified Train (YOLOv8 / YOLO11 / YOLO26)"]
     TRAIN --> EVAL["4. Counting Benchmark (mAP + Count MAE + Conf Sweep)"]
-    TRAIN --> EXP["5. Auto-Named .onnx & .hef (hailo10h) Export"]
+    TRAIN --> EXP["5. Auto-Named .onnx + ARM64 NCNN + .hef (hailo10h) + 1-File .zip"]
     EXP --> RPI5["Raspberry Pi 5 + AI HAT+ 2 (Hailo-10H 40 TOPS, 8GB RAM)"]
-    RPI5 --> DEV["ZW LRCP FHD USB Camera + 7-inch DSI Touchscreen"]
-    TRAIN --> UI["6. Gradio 4-Tab Inspection UI"]
+    RPI5 --> DEV["ZW LRCP FHD USB Camera + 7-inch DSI (800x480) Autostart Kiosk"]
+    TRAIN --> UI["6. Dual-Mode 6-Tab Gradio UI & API Dispatch"]
 ```
 
 ---
@@ -53,7 +53,7 @@ flowchart LR
 | **3. Auto-Adaptive 2-Layer Augmentation** | คำนวณค่าให้อัตโนมัติ (`mode="auto"`): Layer 2 เติมคลาสเล็กใน `train` ด้วยสมมาตร **$D_4$ (90°/180°/270° + Flip)** แบบ Lossless BBox + แสงปลอดภัย (ไม่แตะ `val`/`test`); Layer 1 ล็อก `hsv_h <= 0.008`, `hsv_s <= 0.30` + `cache="auto"` (RAM) & FP16 AMP |
 | **4. Pre-Training Visual Health Gate** | ก่อนเริ่มเทรนบน Colab แสดง **8-Point Health Scorecard**, ตารางรายคลาส Before/After, และ **กราฟวิเคราะห์ความละเอียดสูง 4 ชุด** (Class Balance, Anomaly Funnel/Density/640px Scatter/Heatmap, Good vs Bad Balance, และ `augment_preview_grid.png`) |
 | **5. Multi-User Auto-Naming & Ledger** | ตั้งชื่อ `EXPERIMENT_ID` (`exp_<timestamp>_<scale>_<hw>_<user>_<hash6>`), ไฟล์น้ำหนัก `.pt`, `.onnx`, `.hef`, และรายงานอัตโนมัติ พร้อมบันทึกทะเบียนกลาง `03_runs/_TEAM_EXPERIMENTS_LEDGER.csv` ป้องกันทีมเขียนทับกัน |
-| **6. Per-Version `.onnx` & `.hef`** | ส่งออก static `.onnx` (`640×640`, `opset=12`, `dynamic=False`) + ORT Parity Check และคอมไพล์ `.hef` แยกครบทั้ง `YOLOv8`, `YOLO11`, `YOLO26` (พร้อมกฎ `a8_w8` สำหรับ `YOLO26` และ INT8 conf offset `-0.05`) |
+| **6. Per-Version `.onnx`, `NCNN` & `.hef`** | ส่งออก static `.onnx` (`640×640`, `opset=12`, `dynamic=False`) + Stratified PyTorch↔ORT Parity, **ARM64 `NCNN`** (รันบน Pi 5 ได้ทันทีก่อนมี DFC `.whl`), คอมไพล์ **Hailo-10H `.hef`** (DFC v5.x + `uv` Python 3.11 + `a8_w8` สำหรับ `YOLO26`), `compile_all_hef.sh` พาธ Relative 100%, และแพ็กไฟล์เดียว **`atflower_rpi5_deploy_<exp_id>.zip`** |
 | **7. Structured Logging (`INFO`/`DEBUG`)** | หน้าจอ Colab สะอาดที่ระดับ `INFO`, บันทึก `DEBUG` trace ลง Shared Drive อัตโนมัติ และเปิดดู `DEBUG` สดได้ใน 1 คลิก |
 | **8. Dual-Mode Gradio UI & API Dispatch** | โหมด **`full_inspector`** (6 แท็บ รวม **`Flower Inspection & Dispatch`** แสดงคลาส `ID 1..10`, จำนวน, `%`, **Focus Sharpness Meter** สำหรับกล้อง ZW LRCP FHD, **ปุ่มยิงผลไปที่ API**, และแท็บ **Settings** ตั้งค่า API URL) + โหมด **`kiosk_7inch` (`800×480 px`)** สำหรับจอสัมผัส 7" DSI บน RPi 5 |
 | **9. Privacy-Guarded MLflow & DVC** | รองรับ **MLflow** (Parent–Child Runs บน DagsHub + Local Fallback) และ **DVC** (`dvc.yaml` 4 สเตจ) แบบเปิด–ปิดแยกอิสระ (`auto`/`on`/`off`) ผ่าน Colab Env/Secrets พร้อม **Hard Guardrail ห้ามส่งรูปดอกไม้/ลาเบลขึ้น DagsHub 100%** |
@@ -94,7 +94,19 @@ flowchart LR
 2. URL Shared Drive ของทีม (`1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0`) และโหมด `auto` ถูกตั้งค่าไว้ให้แล้ว — กดรันเรียงตามสารบัญ **หมวด 1 -> หมวด 8** ได้ทันที!
 3. เปิด **Notebook 02 (Gradio UI)** ด้วย `EXPERIMENT_ID = "LATEST"` เพื่อทดสอบโมเดลจากภาพ/วิดีโอ/กล้อง
 
-### 2. Local PC (สำหรับพัฒนาและทดสอบ)
+### 2. Raspberry Pi 5 + AI HAT+ 2 (ติดตั้งใช้งานหน้างาน — 4 คำสั่งจบ)
+อ้างอิงเอกสารทางการ [Raspberry Pi AI Documentation (`ai.html`)](https://www.raspberrypi.com/documentation/computers/ai.html) และคู่มือละเอียด 10 หมวดที่ [docs/HAILO_RPI5_GUIDE.md](docs/HAILO_RPI5_GUIDE.md):
+```bash
+# หลังลง OS 64-bit (Trixie) + PCIe Gen 3 + `sudo apt install -y dkms hailo-h10-all` + reboot:
+mkdir -p ~/atflower_device/{models,config,logs}
+git clone https://github.com/SatangThevalue/atflower.git ~/atflower_device/app
+unzip -o /path/to/atflower_rpi5_deploy_*.zip -d ~/atflower_device/models/
+cd ~/atflower_device/app && bash edge_rpi5/setup_rpi5.sh && bash edge_rpi5/health_check_rpi5.sh
+# เปิดจอสัมผัส 7" (800x480) หรือเปิดระบบทำงานอัตโนมัติเมื่อเสียบปลั๊ก:
+bash edge_rpi5/launch_kiosk_7inch.sh          # หรือ bash edge_rpi5/install_autostart_rpi5.sh
+```
+
+### 3. Local PC (สำหรับพัฒนาและทดสอบ)
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[all]"

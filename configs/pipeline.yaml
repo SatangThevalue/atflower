@@ -41,7 +41,7 @@ dataset:
     save_preview_grid: true               # Generates augment_preview_grid.png for visual QA before training
 
 training:
-  imgsz: 640                              # Optimal static shape for Hailo-8/8L NPU (avg flower ~104x93px at 640)
+  imgsz: 640                              # Optimal static shape for Hailo-10H (AI HAT+ 2) / Hailo-8 NPU (avg flower ~104x93px at 640)
   epochs: 120                             # Extra epochs for strong augmentation convergence
   patience: 30
   batch: 0                                # 0 = Smart GPU-VRAM auto (T4=16, L4=32, A100=64) | -1 = Ultralytics AutoBatch | explicit int
@@ -89,10 +89,13 @@ export:
   imgsz: 640
   simplify: true
   dynamic: false                          # Mandatory for Hailo DFC (static input tensor shape)
-  compile_hef: true                       # Compile .hef automatically if Hailo DFC or .whl is available
+  compile_hef: true                       # Compile .hef automatically if Hailo DFC v5.x .whl is available
+  export_ncnn: true                       # Export ARM64 NCNN (_ncnn_model/) ready for immediate Pi 5 CPU execution (~2.5-3x faster than ONNX)
+  build_rpi5_bundle: true                 # Build 1-file atflower_rpi5_deploy_<exp_id>.zip (user-agnostic unpack into ~/atflower_device/models/)
+  rpi5_bundle_models: "all"               # "all" (pack YOLOv8 + YOLO11 + YOLO26 for UI switcher) | "winner_only"
   hailo_dfc_venv: "/content/hailo_dfc_venv"
   hailo_int8_conf_offset: -0.05           # Recommended runtime conf offset on Hailo INT8 NPU
-  parity_sample_images: 5                 # Number of test images used for PyTorch vs ONNX parity check
+  parity_sample_images: 5                 # Number of stratified test images used for PyTorch vs ONNX parity check
 
 tracking:
   mlflow_mode: "auto"                     # "auto" (follow Colab Env/Secrets) | "on" | "off"

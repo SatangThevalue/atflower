@@ -9,7 +9,7 @@
 > - **ห้ามเก็บรูปภาพดอกไม้และไฟล์ลาเบลบน DagsHub (และ GitHub) เด็ดขาด!**
 > - รูปภาพดอกไม้ทั้งหมด (`data/processed/`, `data/prepared/images/`, `hailo_calib/`, `augment_preview_grid.png`, `train_batch*.jpg`, `val_batch*.jpg`, `*.tar`) และไฟล์ลาเบล (`labels/*.txt`) ต้องอยู่เฉพาะบน **Shared Google Drive (Restricted เฉพาะทีม)** เท่านั้น
 > - ระบบมี **Hard Guardrails 3 ชั้น** บังคับใช้อัตโนมัติ:
->   1. `is_safe_mlflow_artifact()` ใน [mlflow_tracker.py](../src/atflower/tracking/mlflow_tracker.py) อนุญาตให้ส่งขึ้น MLflow เฉพาะ **Metrics ตัวเลข, JSON/CSV รายงาน, และกราฟสถิติล้วน (`01..03`, `model_comparison.png`)** พร้อมปิด Ultralytics auto-MLflow อัตโนมัติ
+>   1. `is_safe_mlflow_artifact()` ใน [mlflow_tracker.py](../src/atflower/tracking/mlflow_tracker.py) อนุญาตให้ส่งขึ้น MLflow เฉพาะ **Metrics ตัวเลข (รวม `export.<model>.onnx_max_abs_diff`, `onnx_size_mb`, `ncnn_size_mb` และสถานะ `ncnn_status`/`hef_status`/`rpi5_bundle_zip`), JSON/CSV รายงาน (`deployment_manifest.json`), และกราฟสถิติล้วน (`01..03`, `model_comparison.png`)** พร้อมปิด Ultralytics auto-MLflow อัตโนมัติ
 >   2. `.dvcignore` + `validate_dvc_no_dataset_leak()` ใน [dvc_helper.py](../src/atflower/tracking/dvc_helper.py) บล็อกไม่ให้ `dvc push` ส่งรูปภาพหรือไฟล์ลาเบลขึ้น DagsHub Remote (DVC เก็บเฉพาะน้ำหนักโมเดล `.../weights`, `exports/`, และรายงานสถิติ)
 >   3. [check_repo_hygiene.py](../scripts/check_repo_hygiene.py) ตรวจสอบทั้งความลับ (`.dvc/config.local`, `mlruns/`) และตรวจ `dvc.yaml` / `*.dvc` ก่อนทุกครั้งที่ Push GitHub
 

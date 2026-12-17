@@ -20,11 +20,11 @@ Shared Google Drive Folder (1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0)/
 │       ├── yolo11/weights/atflower_yolo11s_<exp_id>_best.pt
 │       └── yolo26/weights/atflower_yolo26s_<exp_id>_best.pt
 ├── 04_exports/
-│   └── <exp_id>/                      <-- เก็บไฟล์ .onnx + .hef + .alls + metadata.yaml + deployment_manifest.json
+│   └── <exp_id>/                      <-- เก็บไฟล์ .onnx + _ncnn_model/ + .hef + .alls + compile_all_hef.sh (Relative) + atflower_rpi5_deploy_<exp_id>.zip
 ├── 05_reports/
 │   └── <exp_id>/                      <-- ตารางเทียบ 3 รุ่น, กราฟ MAE/mAP, กราฟ pretrain_diagnostics/, และ debug.log
 └── 99_tools/
-    └── hailo_wheels/                  <-- วางไฟล์ hailo_dataflow_compiler-*.whl ครั้งเดียวใช้ได้ทั้งทีม
+    └── hailo_wheels/                  <-- วางไฟล์ hailo_dataflow_compiler-5.x-*.whl (สำหรับ Hailo-10H) ครั้งเดียวใช้ได้ทั้งทีม
 ```
 
 ---
@@ -57,6 +57,7 @@ Shared Google Drive Folder (1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0)/
 ### กรณีพิเศษที่พบบ่อย
 - **Colab ตัดการเชื่อมต่อกลางคัน:** เปิด Runtime ใหม่ -> เปลี่ยน `EXPERIMENT_ID_MODE = "resume_latest"` ในหมวด 1 -> กดรันหมวด 1–6 ซ้ำ ระบบจะข้ามรุ่นที่เทรนเสร็จแล้วและ **Resume ต่อจาก `last.pt`** ทันที!
 - **ต้องการดู Debug Logs เชิงลึก:** เปลี่ยน `LOG_LEVEL = "DEBUG"` ในหมวด 1 (หรือเปิดอ่านไฟล์ `05_reports/<exp_id>/atflower_<exp_id>_debug.log` บน Drive ซึ่งเก็บระดับ `DEBUG` ไว้ให้เสมอแม้หน้าจอจะเป็น `INFO`)
+- **ต้องการ Re-Export / คอมไพล์ `.hef` & `.zip` ใหม่โดยไม่ต้องเทรนซ้ำ:** เปิด Notebook 01 แล้วรันเฉพาะ **Cell `1.1` → `2.1` → `3.1` → `8.0` → `8.1`** (สามารถติ๊ก `UPLOAD_HAILO_WHEEL = True` ใน Cell `8.0` เพื่ออัปโหลดไฟล์ DFC v5.x `.whl` ขึ้น `99_tools/hailo_wheels/` ได้เลยจากหน้า Colab!)
 - **อัปโหลดภาพเพิ่มใน `01_raw_processed/`:** ติ๊ก `FORCE_REPREPARE = True` ในหมวด 1 เพื่อให้ระบบคำนวณ Auto-Augment และสร้างชุด `02_prepared_dataset/` ใหม่
 
 ---
@@ -67,4 +68,4 @@ Shared Google Drive Folder (1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0)/
 - https://colab.research.google.com/github/SatangThevalue/atflower/blob/main/notebooks/02_atflower_gradio_ui.ipynb
 
 1. ปล่อย `EXPERIMENT_ID = "LATEST"` เพื่อดึงรอบล่าสุดอัตโนมัติ (หรือดูชื่อรอบเก่าจากตาราง `_TEAM_EXPERIMENTS_LEDGER.csv` ในหมวด 2)
-2. รันเรียง **หมวด 1 -> หมวด 4** -> กดลิงก์ **`https://xxxx.gradio.live`** เพื่อทดสอบทั้ง 4 แท็บ (Image/Batch, Configurable Video/RTSP, Webcam, และ 3-Model Side-by-Side)
+2. รันเรียง **หมวด 1 -> หมวด 4** -> กดลิงก์ **`https://xxxx.gradio.live`** เพื่อทดสอบโหมด **`full_inspector` (6 แท็บครบ: Flower Inspection & Dispatch, Image/Batch, Configurable Video/RTSP, Live Camera ZW LRCP FHD, Compare 3 Versions, และ Settings API URL)** หรือสลับเป็นโหมด **`kiosk_7inch` (`800×480 px`)** สำหรับจำลองจอสัมผัส 7 นิ้วบน Raspberry Pi 5!

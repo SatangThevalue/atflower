@@ -60,14 +60,16 @@
 
 ---
 
-## Rule 5: Hailo Edge Deployment Compliance (Raspberry Pi 5 + AI HAT+)
+## Rule 5: Hailo Edge Deployment Compliance (Raspberry Pi 5 + AI HAT+ 2 Hailo-10H)
 
 - ไฟล์ `.onnx` ของทั้ง `yolov8`, `yolo11`, `yolo26` ต้อง Export ด้วยเงื่อนไข:
   - Static input shape (`imgsz=640`, `dynamic=False`, `batch=1`)
   - `opset=12`, `simplify=True`, `nms=False`
-  - ผ่าน **PyTorch vs ONNXRuntime Parity Check** และบันทึก `parity_report.json`
-- การคอมไพล์ **`.hef`** ต้องใช้ชุดภาพ INT8 Calibration ที่สุ่มแบบ Stratified ครบทั้ง 10 คลาส (`hailo_calib/`) และสำหรับ `yolo26` ต้องกำหนด `quantization_param({*matmul*}, precision_mode=a8_w8)` เมื่อใช้ DFC ClientRunner
-- ทุกโมเดลที่ Export ต้องบันทึก `best_count_conf` และ `recommended_hailo_int8_conf = max(0.05, best_count_conf - 0.05)` ลงใน `deployment_manifest.json`
+  - ผ่าน **Stratified Multi-Species PyTorch vs ONNXRuntime Parity Check** (`max_abs_diff`, `mean_abs_diff`) และบันทึก `parity_report.json`
+- การคอมไพล์ **`.hef`** สำหรับ **AI HAT+ 2 (`hailo10h`)** ต้องใช้ **Hailo DFC v5.x** (ตรวจผ่าน `inspect_hailo_dfc_wheel()` ห้ามใช้ DFC v3.x) และสร้าง isolated Python 3.10–3.12 venv ผ่าน `uv` (แก้ปัญหา Colab Python 3.13) ใช้ชุดภาพ INT8 Calibration ที่สุ่มแบบ Stratified ครบทั้ง 10 คลาส (`hailo_calib/`), ใส่ `nms_postprocess(..., classes=11)` สำหรับ `yolov8`/`yolo11`, และกำหนด `quantization_param({*matmul*}, precision_mode=a8_w8)` สำหรับ `yolo26`
+- สคริปต์ `compile_all_hef.sh` ต้องใช้ **Relative Paths (`SCRIPT_DIR`) 100%** (ห้ามฝังพาธ `/content/` ของ Colab)
+- Stage 4 ต้องสร้าง **ARM64 `NCNN` (`_ncnn_model/`)** (พร้อมรันบน Raspberry Pi 5 ทันทีแม้ยังไม่มี `.whl`) และแพ็กรวมครบทั้ง 3 รุ่นเป็นไฟล์เดียว **`atflower_rpi5_deploy_<exp_id>.zip`** แบบไม่ผูกชื่อผู้ใช้ (แตกใส่ `~/atflower_device/models/` และสลับเลือกทุกรุ่นได้จาก 7-inch `800×480` Kiosk UI)
+- ทุกโมเดลที่ Export ต้องบันทึก `best_count_conf` และ `recommended_hailo_int8_conf = max(0.05, best_count_conf - 0.05)` ลงใน `metadata.yaml` และ `deployment_manifest.json`
 
 ---
 

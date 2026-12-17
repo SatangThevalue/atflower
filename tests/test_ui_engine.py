@@ -232,3 +232,37 @@ def test_focus_sharpness_hef_discovery_and_live_api_dispatch(
     log_csv = append_dispatch_log(tmp_path / "dispatch_log.csv", payload, res)
     assert log_csv.exists()
     assert "SENT (201)" in log_csv.read_text(encoding="utf-8-sig")
+
+
+def test_user_agnostic_multi_bundle_model_discovery(repo_root: Path, tmp_path: Path) -> None:
+    """Verify ~/atflower_device/models/ discovers NCNN, Hailo .hef, and ONNX across multiple unpacked bundles."""
+    models_root = tmp_path / "models"
+    for bundle, conf_val in (("exp_scale_s", 0.30), ("exp_scale_m", 0.25)):
+        for mk in ("yolov8", "yolo11", "yolo26"):
+            mdir = models_root / bundle / mk
+            ncnn_dir = mdir / f"atflower_{mk}s_{bundle}_img640_ncnn_model"
+            ncnn_dir.mkdir(parents=True)
+            (ncnn_dir / "model.ncnn.param").write_text("param\n", encoding="utf-8")
+            (mdir / f"atflower_{mk}s_{bundle}_img640.onnx").write_bytes(b"onnx")
+            (mdir / f"atflower_{mk}s_{bundle}_img640_hailo10h.hef").write_bytes(b"hef")
+            (mdir / "metadata.yaml").write_text(
+                f"best_count_conf: {conf_val}\nrecommended_hailo_int8_conf: {conf_val - 0.05:.2f}\n",
+                encoding="utf-8",
+            )
+
+    engine = ATFlowerInferenceEngine(
+        classes_file=repo_root / "configs" / "classes.txt",
+        exports_dir=models_root,
+    )
+    all_labels = engine.list_model_labels(include_non_runnable=True)
+    runnable = engine.list_model_labels(include_non_runnable=False)
+    # 2 bundles * 3 models * 3 formats (hef + ncnn + onnx) = 18 discovered entries
+    assert len(all_labels) == 18
+    # NCNN + ONNX (12 entries) are always runnable everywhere
+    assert len(runnable) >= 12
+    assert any("NCNN Pi5" in lbl and "[exp_scale_s]" in lbl for lbl in runnable)
+    assert any("NCNN Pi5" in lbl and "[exp_scale_m]" in lbl for lbl in runnable)
+    # Calibrated confidence loaded cleanly from sibling metadata.yaml
+    s_ncnn = next(lbl for lbl in runnable if "[exp_scale_s] yolov8 (NCNN Pi5" in lbl)
+    assert engine.get_calibrated_conf(s_ncnn, simulate_hailo_int8=False) == 0.30
+    assert engine.get_calibrated_conf(s_ncnn, simulate_hailo_int8=True) == 0.25

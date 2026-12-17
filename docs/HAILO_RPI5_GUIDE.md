@@ -1,88 +1,220 @@
-# คู่มือแปลง `.onnx` & `.hef` และนำไปใช้งานบน Raspberry Pi 5 + AI HAT+ 2 (Hailo-10H)
+# คู่มือภาคสนามฉบับสมบูรณ์: แปลงโมเดลและติดตั้งใช้งานบน Raspberry Pi 5 + AI HAT+ 2 (Hailo-10H)
 
-> **โปรเจกต์:** การพัฒนาต้นแบบเครื่องตรวจนับและตรวจสอบคุณภาพดอกไม้กินได้เพื่อสนับสนุนกระบวนการรับซื้อด้วยเทคโนโลยีคอมพิวเตอร์วิทัศน์  
-> **Project:** *Development of a Prototype Device for Edible Flower Counting and Quality Inspection to Support Purchasing Processes Using Computer Vision*
+> **ชื่อโปรเจกต์ (ภาษาไทย):** การพัฒนาต้นแบบเครื่องตรวจนับและตรวจสอบคุณภาพดอกไม้กินได้เพื่อสนับสนุนกระบวนการรับซื้อด้วยเทคโนโลยีคอมพิวเตอร์วิทัศน์  
+> **Project Title (English):** *Development of a Prototype Device for Edible Flower Counting and Quality Inspection to Support Purchasing Processes Using Computer Vision*  
+> **เอกสารอ้างอิงทางการ Raspberry Pi AI:** https://www.raspberrypi.com/documentation/computers/ai.html
 
 ---
 
-## 0. สเปกฮาร์ดแวร์ต้นแบบที่ติดตั้งจริง (Target Edge Hardware)
+## 1. สเปกฮาร์ดแวร์ต้นแบบที่ติดตั้งจริง & ลำดับการทำงานที่แนะนำ
 
-| ส่วนประกอบ | รายละเอียด |
+| ส่วนประกอบ (Component) | รายละเอียดสเปกที่ใช้งานจริง |
 |---|---|
-| **บอร์ดประมวลผล** | Raspberry Pi 5 |
-| **ตัวเร่งความเร็ว AI** | **Raspberry Pi AI HAT+ 2** — ชิป NPU **Hailo-10H** ประสิทธิภาพ **40 TOPS (INT4)** พร้อม **RAM 8GB บนบอร์ด** (ติดตั้งซ้อนบน Pi 5 ผ่านพอร์ต PCIe เรียบร้อยแล้ว) |
-| **กล้อง** | **ZW LRCP FHD Camera** (กล้องเลนส์ปรับโฟกัส Manual เชื่อมต่อผ่านพอร์ต USB) |
-| **หน้าจอแสดงผล** | **จอสัมผัส 7 นิ้ว (7-inch DSI Touchscreen Display)** |
-| **หน่วยความจำหลัก** | MicroSD Card |
+| **บอร์ดประมวลผล** | **Raspberry Pi 5** + แนะนำ **Power Supply แท้ 27W (5V/5A USB-C)** + **Active Cooler** |
+| **ตัวเร่งความเร็ว AI** | **Raspberry Pi AI HAT+ 2** — ชิป NPU **Hailo-10H** ประสิทธิภาพ **40 TOPS (INT4)** พร้อม **RAM 8GB บนบอร์ด** (ติดตั้งผ่าน PCIe) |
+| **กล้องบันทึกภาพ** | **ZW LRCP FHD Camera** — กล้องเลนส์ปรับโฟกัสแบบ **Manual Focus** เชื่อมต่อผ่าน **USB** (`/dev/video*`) |
+| **หน้าจอแสดงผล** | **จอสัมผัส 7 นิ้ว (7-inch DSI Touchscreen Display, 800 × 480 px)** |
+| **หน่วยความจำหลัก** | **MicroSD Card** (แนะนำ 64GB+ Class A2) |
 
-- ค่าเริ่มต้นของโปรเจกต์ใน `configs/pipeline.yaml` และ Colab Notebook ตั้งค่า `TARGET_HW_ARCH = "hailo10h"` ไว้ให้พร้อมแล้ว (ยังเลือกสลับเป็น `hailo8` หรือ `hailo8l` ได้หากใช้บอร์ดรุ่นอื่น)
+### ลำดับการทำงานที่แนะนำ (Pre-DFC → Post-DFC — ทำเสร็จใช้งานจริงได้ 95% ก่อนโหลด DFC!)
+1. **รัน Stage 4 Export บน Colab (Cell `1.1 → 2.1 → 3.1 → 8.0 → 8.1`)**: ได้ไฟล์เดียว **`atflower_rpi5_deploy_<exp_id>.zip`** รวมครบทั้ง 3 รุ่น (`YOLOv8`, `YOLO11`, `YOLO26`) ในรูปแบบ **ARM64 `NCNN` (`_ncnn_model/`)** + **Static `.onnx`** (ผ่าน PyTorch-vs-ORT Parity จริง)
+2. **ติดตั้งบนบอร์ด Raspberry Pi 5 + AI HAT+ 2**: ลงไดรเวอร์ `dkms` + `hailo-h10-all` → โคลนโค้ด → แตก `.zip` ลง `~/atflower_device/models/` → รัน `setup_rpi5.sh` → ทดสอบจริงครบทั้งกล้อง ZW LRCP FHD, จอ 7" `800×480`, ปุ่มยิง API, และ Autostart ด้วย **ARM64 `NCNN`** ได้ทันที!
+3. **ดูเลขเวอร์ชัน `HailoRT 5.x` จริงจากบอร์ด Pi 5 (`hailortcli --version`)**: จากนั้นค่อยไปดาวน์โหลด `hailo_dataflow_compiler-5.x.x-py3-none-linux_x86_64.whl` ให้ตรงเลขเวอร์ชันเป๊ะๆ → วางใน Drive `99_tools/hailo_wheels/` → รัน Colab Cell `8.1` ซ้ำ (ไม่ต้องเทรนใหม่!) → แตก `.zip` ทับแล้วกด **🔄 รีเฟรชโมเดล** บนจอ 7" เพื่อสลับขึ้นชิป **Hailo-10H (`.hef` 40 TOPS)** ได้เลย!
 
 ---
 
-## 1. โครงสร้างไฟล์ Auto-Named Export ใน `<DRIVE_ROOT>/04_exports/<exp_id>/`
+## 2. ตารางเปรียบเทียบ Format โมเดลและขนาด (`s` / `m` / `l`) บน Raspberry Pi 5
 
-หลังรัน Stage 4 (`atflower export` หรือหมวด 8 ใน Colab) ระบบจะสร้างชื่อไฟล์อัตโนมัติที่ระบุรุ่น/ไซส์/รหัสรอบ/ขนาดภาพ/ชิปชัดเจนครบทั้ง 3 เวอร์ชัน เพื่อไม่ให้สับสนเมื่อคัดลอกลง Raspberry Pi 5:
+| Format | ฮาร์ดแวร์ที่รัน | จุดเด่น & ช่วงเวลาที่เหมาะใช้งาน |
+|---|---|---|
+| **Hailo-10H `.hef` / `*_hailo_model/`** *(แนะนำสูงสุด)* | **AI HAT+ 2 NPU (Hailo-10H 40 TOPS + RAM 8GB)** | เร็วที่สุด กินไฟ/ความร้อน CPU ต่ำมาก รัน `s`, `m`, `l` ได้ลื่น — ต้องคอมไพล์ด้วย **Hailo DFC v5.x** |
+| **ARM64 NCNN (`*_ncnn_model/`)** *(พร้อมใช้ทันทีวันนี้!)* | **Raspberry Pi 5 CPU (ARM64 NEON)** | เร็วกว่า FP32 ONNX ประมาณ **2.5–3×** ใช้งานได้ทันทีโดยไม่ต้องรอโหลด DFC `.whl` เหมาะทดสอบระบบหน้างานตั้งแต่วันแรก |
+| **Static ONNX (`.onnx`)** | **CPU (ONNXRuntime)** / ใช้เป็นต้นทางคอมไพล์ `.hef` | ใช้ตรวจสอบความถูกต้องเชิงตัวเลข (`parity_report.json`) และใช้เป็นอินพุตให้ `compile_all_hef.sh` |
+
+- **ไซส์โมเดลบน AI HAT+ 2 (40 TOPS + RAM 8GB):** `s` = เร็วสุด/สายพาน, `m` = จุดสมดุลแนะนำ (Sweet Spot), `l` = แม่นยำสูงสุดสำหรับแยกกลีบช้ำ `*_good` vs `*_bad` — ทุกไซส์สามารถวางพร้อมกันใน `~/atflower_device/models/` และกดสลับจากหน้าจอสัมผัส 7" ได้ตลอดเวลา!
+
+---
+
+## 3. วิธีดาวน์โหลด Hailo DFC v5.x & คอมไพล์ `.hef` สำหรับ Hailo-10H
+
+> **กฎความเข้ากันได้สำคัญมาก:**
+> - ชิป **Hailo-10H (AI HAT+ 2)** ต้องใช้ **Hailo Dataflow Compiler v5.x** เท่านั้น (**ห้ามใช้ DFC v3.x** ซึ่งรองรับเฉพาะ Hailo-8/8L)
+> - เลข Major.Minor ของ **DFC v5.x** ควรตรงกับ **`hailortcli --version`** บน Raspberry Pi 5 (เช่น `5.1.x` / `5.2.x` / `5.3.x`)
+> - ไฟล์ `.whl` เป็นซอฟต์แวร์ลิขสิทธิ์ของ Hailo ที่โหลดได้เฉพาะจาก **[Hailo Developer Zone](https://hailo.ai/developer-zone/software-downloads/)** (สมัครฟรีด้วย Gmail) — **ไม่สามารถโหลดจาก GitHub `hailo_model_zoo` หรือ PyPI ได้** (`hailo_model_zoo` มีเฉพาะโค้ด `hailomz` + โมเดล COCO 80 คลาสสำเร็จรูป)
+
+### ขั้นตอนโหลด `hailo_dataflow_compiler-5.x-*.whl` (ทำครั้งเดียวใช้ได้ทั้งทีม)
+1. เช็กเลขเวอร์ชันบนบอร์ด Pi 5: `hailortcli --version`
+2. เข้า **https://hailo.ai/developer-zone/software-downloads/** → สมัคร/ล็อกอินด้วย Gmail ฟรี
+3. เลือกตัวกรอง: **Device:** `Hailo-10H` → **Package:** `Hailo Dataflow Compiler – Python package (whl)` → **Version:** `5.x.x` (ตรงกับ Pi 5) → **OS:** `Linux x86_64`
+4. นำไฟล์ `hailo_dataflow_compiler-5.x.x-py3-none-linux_x86_64.whl` ไปวางใน Shared Google Drive: **`99_tools/hailo_wheels/`** *(ห้ามอัปโหลดขึ้น GitHub!)*
+
+### วิธีที่ A: คอมไพล์อัตโนมัติบน Google Colab (แนะนำ — ไม่ต้องเทรนใหม่!)
+1. เปิด **Notebook 01** แล้วรันแค่ **Cell `1.1 → 2.1 → 3.1 → 8.0 → 8.1`** (ตั้ง `TARGET_HW_ARCH = "hailo10h"`, สามารถติ๊ก `UPLOAD_HAILO_WHEEL = True` ใน Cell `8.0` เพื่ออัปโหลด `.whl` จากคอมพ์เข้า Drive ได้เลย)
+2. สคริปต์ `scripts/install_hailo_dfc_venv.sh` จะตรวจ Python ABI และใช้ **`uv venv --python 3.11`** อัตโนมัติ (แก้ปัญหา Colab Python 3.13 vs DFC 3.10–3.12!) แล้วคอมไพล์ `.hef` ครบทั้ง `YOLOv8`, `YOLO11`, `YOLO26` พร้อมแพ็กลง **`atflower_rpi5_deploy_<exp_id>.zip`**
+
+### วิธีที่ B: คอมไพล์แบบ Offline บนเครื่อง x86_64 Linux / WSL2
+ไฟล์ `compile_all_hef.sh` ที่ระบบสร้างให้ใน `04_exports/<exp_id>/` ใช้ **Relative Path (`SCRIPT_DIR`) 100%** (ไม่มีพาธ `/content/` หลุดแล้ว) สามารถรันได้จากเครื่อง Linux/WSL2 ทันที:
+```bash
+bash scripts/install_hailo_dfc_venv.sh /path/to/hailo_dataflow_compiler-5.x.x-py3-none-linux_x86_64.whl ./hailo_dfc_venv hailo10h
+source ./hailo_dfc_venv/bin/activate
+bash /path/to/04_exports/<exp_id>/compile_all_hef.sh /path/to/02_prepared_dataset/hailo_calib hailo10h
+```
+
+---
+
+## 4. การเตรียม OS Raspberry Pi 5 & ไดรเวอร์ AI HAT+ 2 (Step-by-Step ตาม `ai.html`)
+
+ทำตามเอกสารทางการ [raspberrypi.com/documentation/computers/ai.html](https://www.raspberrypi.com/documentation/computers/ai.html) ตามลำดับนี้:
+
+```bash
+# 1. อัปเดต Raspberry Pi OS 64-bit (แนะนำ Trixie) และ Bootloader EEPROM
+sudo apt update && sudo apt full-upgrade -y
+sudo rpi-eeprom-update -a
+sudo reboot
+
+# 2. เปิด PCIe Gen 3 (เพื่อแบนด์วิดท์สูงสุดให้ Hailo-10H)
+#    เลือกทำผ่าน: sudo raspi-config -> Advanced Options -> PCIe Speed -> Gen 3
+#    หรือตรวจว่าใน /boot/firmware/config.txt มี 2 บรรทัดนี้แล้วรีบูต:
+#      dtparam=pciex1
+#      dtparam=pciex1_gen=3
+sudo raspi-config
+
+# 3. ติดตั้งไดรเวอร์เฉพาะ AI HAT+ 2 (Hailo-10H) — ห้ามลง hailo-all!
+#    (แพ็กเกจ hailo-h10-all จะลง h10-hailort, h10-hailort-pcie-driver, hailo-tappas-core, python3-h10-hailort)
+sudo apt install -y dkms
+sudo apt install -y hailo-h10-all
+sudo reboot
+
+# 4. ยืนยันฮาร์ดแวร์ 4 คำสั่ง
+lspci | grep -i hailo
+ls -la /dev/hailo0 /dev/video*
+hailortcli fw-control identify
+hailortcli --version
+vcgencmd get_throttled    # ต้องได้ throttled=0x0 (ยืนยันไฟ 27W 5V/5A ปกติและไม่ร้อนเกิน)
+```
+
+> **ข้อควรระวังเรื่องแพ็กเกจชนกัน:** `hailo-all` (ของ Hailo-8/8L) และ `hailo-h10-all` (ของ AI HAT+ 2 Hailo-10H) **ไม่สามารถติดตั้งร่วมกันได้** หากเคยลง `hailo-all` ไว้ให้ถอนออกก่อนด้วย `sudo apt purge -y hailo-all && sudo apt autoremove -y`
+
+---
+
+## 5. โครงสร้างโฟลเดอร์ไม่ผูกชื่อผู้ใช้, โหลดโค้ด & ติดตั้งใน 1 คำสั่ง
+
+ระบบออกแบบให้ใช้พาทกลาง **`~/atflower_device/`** โดย **ไม่ผูกชื่อผู้ใช้ใดๆ** เพื่อรองรับสมาชิกทุกคนและหลายไซส์โมเดล (`s`, `m`, `l`):
 
 ```text
-04_exports/<exp_id>/
-├── yolov8/
-│   ├── atflower_yolov8s_<exp_id>_img640.onnx               # Static 640x640, opset=12, dynamic=False
-│   ├── atflower_yolov8s_<exp_id>_img640_hailo10h.hef       # คอมไพล์สำหรับ AI HAT+ 2 (Hailo-10H 40 TOPS)
-│   ├── atflower_yolov8s_<exp_id>_hailo10h.alls             # Hailo optimization script
-│   ├── metadata.yaml                                       # nc=11 (0: background + 1..10 ดอกไม้) + recommended_hailo_int8_conf
-│   └── parity_report.json                                  # ผลตรวจสอบ ONNXRuntime
-├── yolo11/
-│   ├── atflower_yolo11s_<exp_id>_img640.onnx
-│   ├── atflower_yolo11s_<exp_id>_img640_hailo10h.hef
-│   ├── atflower_yolo11s_<exp_id>_hailo10h.alls
-│   ├── metadata.yaml
-│   └── parity_report.json
-├── yolo26/
-│   ├── atflower_yolo26s_<exp_id>_img640.onnx               # Native NMS-free one-to-one head (nms=False)
-│   ├── atflower_yolo26s_<exp_id>_img640_hailo10h.hef
-│   ├── atflower_yolo26s_<exp_id>_hailo10h.alls             # บังคับ a8_w8 สำหรับ attention matmul บน Hailo
-│   ├── metadata.yaml
-│   └── parity_report.json
-├── compile_all_hef.sh                                      # สคริปต์คอมไพล์ครบ 3 รุ่นแบบ Offline บน x86 Linux/WSL2
-└── deployment_manifest.json                                # สรุปพาธ, ค่า conf แนะนำ และสถานะทุกเวอร์ชัน
+~/atflower_device/
+├── app/                   # โค้ดจาก GitHub (git clone) + .venv (--system-site-packages)
+├── models/                # แตกไฟล์ atflower_rpi5_deploy_<exp_id>.zip วางตรงนี้ (สร้างโฟลเดอร์ย่อย <exp_id>/ ให้เอง!)
+│   ├── <exp_id_1>/        # yolov8/ + yolo11/ + yolo26/ (.hef, _ncnn_model/, .onnx, metadata.yaml)
+│   └── <exp_id_2>/        # (ไม่บังคับ) เพิ่มรุ่น/ไซส์อื่นได้ไม่เขียนทับกัน — UI สแกนเจอทั้งหมด!
+├── config/
+│   └── api_settings.json  # ค่า API URL & Auth Header ถาวร (chmod 600)
+└── logs/
+    ├── dispatch_log.csv   # ประวัติการนับดอกไม้ & สถานะการส่ง API สำรองออฟไลน์ทุกรอบ
+    └── atflower_ui.log    # ล็อกบริการ systemd
 ```
+
+### ขั้นตอนโหลดโค้ด, วางไฟล์โมเดล และติดตั้งบน Raspberry Pi 5
+```bash
+# 1. สร้างโครงสร้างโฟลเดอร์กลางและโคลนโค้ดจาก Public GitHub Repo (ไม่ต้องใช้ Token)
+mkdir -p ~/atflower_device/{models,config,logs}
+git clone https://github.com/SatangThevalue/atflower.git ~/atflower_device/app
+
+# 2. นำไฟล์ atflower_rpi5_deploy_<exp_id>.zip จาก Shared Drive 04_exports/<exp_id>/ ลง Pi 5
+#    (ผ่าน USB Flash Drive, scp จากคอมพ์, หรือโหลดผ่าน Chromium บน Pi 5) แล้วแตกไฟล์ลง models/ ตรงๆ:
+unzip -o /path/to/atflower_rpi5_deploy_*.zip -d ~/atflower_device/models/
+
+# 3. รันสคริปต์ติดตั้ง 1 คำสั่ง (สร้าง .venv ด้วย --system-site-packages เพื่อให้มองเห็น python3-h10-hailort!)
+cd ~/atflower_device/app
+bash edge_rpi5/setup_rpi5.sh
+
+# 4. ตรวจสุขภาพเครื่องต้นแบบครบ 10 รายการ
+bash edge_rpi5/health_check_rpi5.sh
+```
+
+> **ทำไมต้องใช้ `python3 -m venv --system-site-packages`?** เพราะแพ็กเกจ `python3-h10-hailort` (`import hailo_platform`) ถูกติดตั้งผ่าน `apt` ลงใน system site-packages ของ Raspberry Pi OS — หากสร้าง venv ปกติจะเกิด `ModuleNotFoundError: No module named 'hailo_platform'` สคริปต์ `setup_rpi5.sh` จึงจัดการสร้าง `--system-site-packages` ให้อัตโนมัติ
 
 ---
 
-## 2. วิธีคอมไพล์ `.hef` ครบทั้ง 3 เวอร์ชัน
+## 6. การตั้งค่า & ปรับโฟกัสกล้อง ZW LRCP FHD USB Camera (Manual Focus)
 
-### วิธีที่ A: คอมไพล์อัตโนมัติบน Google Colab (แนะนำ)
-1. ดาวน์โหลด **`hailo_dataflow_compiler-*.whl`** (x86_64 Linux, รุ่นที่รองรับ `hailo10h`) จาก [Hailo Developer Zone](https://hailo.ai/developer-zone/software-downloads/)
-2. วางไว้ใน `<DRIVE_ROOT>/99_tools/hailo_wheels/` ครั้งเดียว (ห้ามอัปขึ้น GitHub!)
-3. รันหมวด 8 ใน Notebook 01 (โดยตั้ง `TARGET_HW_ARCH = "hailo10h"`) ระบบจะสร้าง isolated venv (`/content/hailo_dfc_venv`) ด้วย `scripts/install_hailo_dfc_venv.sh` และคอมไพล์ `.hef` ครบทั้ง 3 รุ่นบันทึกลง `04_exports/<exp_id>/` อัตโนมัติ
+> **ข้อแตกต่างสำคัญจากเอกสาร `ai.html`:** ตัวอย่าง `rpicam-apps` / `Picamera2` บนเว็บไซต์ Raspberry Pi ใช้ได้กับ **กล้อง CSI (สายแพ)** เท่านั้น แต่ต้นแบบ ATFlower ใช้กล้อง **ZW LRCP FHD (USB UVC `/dev/video*`)** ดังนั้นระบบจึงอ่านภาพผ่าน **OpenCV/UVC + Gradio** แล้วส่งเข้า **Hailo-10H (`hailo_platform.VDevice`)** หรือ **ARM64 `NCNN`** โดยตรง
 
-### วิธีที่ B: คอมไพล์บนเครื่อง x86_64 Linux / WSL2
-```bash
-bash scripts/install_hailo_dfc_venv.sh /path/to/hailo_dataflow_compiler-*.whl ./hailo_dfc_venv
-source ./hailo_dfc_venv/bin/activate
-bash exports/<exp_id>/compile_all_hef.sh ./data/prepared/hailo_calib hailo10h
-```
-*(เปลี่ยน `hailo10h` เป็น `hailo8` สำหรับ AI HAT+ 26 TOPS หรือ `hailo8l` สำหรับ 13 TOPS ได้ตามต้องการ)*
+1. ตรวจสอบเลขพอร์ตกล้อง USB:
+   ```bash
+   v4l2-ctl --list-devices
+   ```
+   *(ปกติกล้อง ZW LRCP FHD จะอยู่ที่ `/dev/video0`)*
+2. **การปรับโฟกัส Manual Focus ให้คมชัดแม่นยำ**:
+   - ล็อกขาตั้งกล้องให้ระยะห่างระหว่างเลนส์กับถาดรับซื้อดอกไม้ **คงที่**
+   - เปิดหน้าจอ UI หรือ `flower_counter_rpi5.py` วางดอกไม้จริงบนถาดแล้วหมุนวงแหวนเลนส์จนค่า **Focus Sharpness** บนหน้าจอขึ้นสีเขียว **`SHARP (>= 120)`**
+   - จัดแสงไฟ LED สีขาวนวล (Daylight ~5000K–5500K) ให้สม่ำเสมอบนถาด เพื่อไม่ให้สีกลีบดอก `*_good` vs `*_bad` เพี้ยนตามแสงแดด
 
 ---
 
-## 3. การติดตั้งและรันนับดอกไม้บน Raspberry Pi 5 + AI HAT+ 2 (Hailo-10H)
+## 7. การใช้งานจอสัมผัส 7 นิ้ว DSI (`800×480`) — เลือกสลับครบทุกรุ่นบน UI
 
+### โหมด A: หน้าจอสัมผัส Kiosk `800×480` พร้อมปุ่มยิง API (แนะนำสำหรับใช้งานรับซื้อจริง)
 ```bash
-# 1. ตรวจสอบฮาร์ดแวร์ AI HAT+ 2 (Hailo-10H ผ่าน PCIe) และกล้อง USB (ZW LRCP FHD)
-hailortcli fw-control identify
-ls -la /dev/hailo0 /dev/video*
+cd ~/atflower_device/app
+bash edge_rpi5/launch_kiosk_7inch.sh
+```
+- **สลับโมเดลได้ทันทีบนแท็บแรก (`ตรวจนับ & ส่ง API`):** มี Dropdown แสดงครบทั้ง `YOLOv8`, `YOLO11`, `YOLO26` ทุกฟอร์แมต (`.hef` Hailo-10H จะเรียงไว้บนสุดเมื่อ NPU พร้อม ตามด้วย `NCNN` และ `.onnx`)
+- **ปรับ Confidence อัตโนมัติตามรุ่น:** แตะเปลี่ยนรุ่นเมื่อไหร่ ระบบปรับค่า Confidence เป็น `recommended_hailo_int8_conf` (สำหรับ `.hef`) หรือ `best_count_conf` (สำหรับ `NCNN`/`.onnx`) ให้ทันที
+- **อัปเดตโมเดลใหม่ไม่ต้องรีสตาร์ตเครื่อง:** แตกไฟล์ `.zip` รอบใหม่ลง `~/atflower_device/models/` แล้วแตะปุ่ม **`🔄 รีเฟรชโมเดล`** บนจอ 7" ได้เลย!
 
-# 2. รันนับดอกไม้กินได้ (โหลดคลาส 0..10 และ recommended_hailo_int8_conf จาก metadata.yaml อัตโนมัติ)
-python3 edge_rpi5/flower_counter_rpi5.py \
-  --model ./yolo11/atflower_yolo11s_<exp_id>_img640_hailo10h.hef \
-  --metadata ./yolo11/metadata.yaml \
+### โหมด B: Lightweight OpenCV HUD (สำหรับทดสอบกล้อง/FPS สดแบบเบาสุด)
+```bash
+~/atflower_device/app/.venv/bin/python ~/atflower_device/app/edge_rpi5/flower_counter_rpi5.py \
+  --auto-model ~/atflower_device/models \
   --source 0 --width 1280 --height 720 --fullscreen
+```
+*(เพิ่ม `--api-url https://your-api/v1/counts` เพื่อกดปุ่ม `s` ส่งผลนับไป API จากหน้าต่าง OpenCV ได้ด้วย; กด `q` เพื่อออก)*
 
-# 3. หรือเปิดโหมดจอสัมผัส 7 นิ้ว (800x480 Kiosk UI พร้อมปุ่มส่งผลไปที่ API & แท็บ Settings)
-bash edge_rpi5/launch_kiosk_7inch.sh <exp_id> 7860
+---
+
+## 8. การเปิดทำงานอัตโนมัติเมื่อเสียบปลั๊กไฟ (Turnkey Autostart on Boot)
+
+เมื่อทดสอบโหมด A ด้วยมือผ่านแล้ว ให้ตั้งค่าเปิดอัตโนมัติ 2 ขั้นตอน:
+```bash
+# 1. ตั้ง Raspberry Pi OS ให้เข้าหน้า Desktop อัตโนมัติ (System Options -> Boot / Auto Login -> Desktop Autologin)
+sudo raspi-config
+
+# 2. ติดตั้งระบบเปิดอัตโนมัติ 2 ชั้น (systemd Service + Chromium Kiosk 800x480)
+cd ~/atflower_device/app
+bash edge_rpi5/install_autostart_rpi5.sh
+
+# 3. รีบูตเพื่อทดสอบการเปิดเครื่องจริง!
+sudo reboot
 ```
 
-> **หมายเหตุสำหรับกล้อง ZW LRCP FHD & จอสัมผัส 7" DSI:**
-> - ปรับโฟกัสเลนส์ Manual ของกล้อง ZW LRCP FHD ให้คมชัดที่ระยะถาดรับซื้อดอกไม้ก่อนเริ่มนับจริง (เนื่องจากใช้โฟกัส Manual จึงควรล็อกระยะกล้องกับถาดให้คงที่)
-> - บน Hailo INT8 ค่าความมั่นใจมักลดลง ~0.05 เทียบกับ PyTorch FP32 ระบบจึงคำนวณ `recommended_hailo_int8_conf = best_count_conf - 0.05` เก็บไว้ใน `metadata.yaml` และโหลดใช้งานให้อัตโนมัติ (ข้ามคลาส `0: background` โดยอัตโนมัติ)
+### คำสั่งควบคุม & ซ่อมบำรุงประจำวัน
+| งานที่ต้องการทำ | คำสั่ง |
+|---|---|
+| ตรวจสถานะบริการ UI | `sudo systemctl status atflower-ui` |
+| ดู Log สดแบบเรียลไทม์ | `journalctl -u atflower-ui -f` |
+| อัปเดตโค้ดใหม่จาก GitHub (`git pull`) | `cd ~/atflower_device/app && git pull origin main && sudo systemctl restart atflower-ui` |
+| ออกจากหน้าจอ Kiosk ชั่วคราว | กด `Alt+F4` หรือ `Ctrl+W` บนคีย์บอร์ด (หรือเข้าผ่าน SSH) |
+| ปิดโหมดเปิดอัตโนมัติ (Uninstall) | `bash ~/atflower_device/app/edge_rpi5/install_autostart_rpi5.sh --uninstall` |
+| ตรวจสุขภาพเครื่องทั้ง 10 รายการ | `bash ~/atflower_device/app/edge_rpi5/health_check_rpi5.sh` |
+
+---
+
+## 9. การเชื่อมระบบรับซื้อผ่าน API Dispatch
+
+1. บนหน้าจอสัมผัส 7" แตะแท็บ **ตั้งค่า (Settings)** → กรอก **`API URL`**, HTTP Method (`POST`/`PUT`), `Auth Header Name`, `API Key / Bearer Token`, และ `Device ID` → กด **บันทึกการตั้งค่า** (เก็บลง `~/atflower_device/config/api_settings.json`, `chmod 600`) และกด **ทดสอบ API**
+2. ทุกครั้งที่กด **2. ส่งผลไป API** ระบบจะส่ง JSON ที่มีเฉพาะคลาสที่ใช้งานจริง `ID 1..10` (ข้าม `0: background` เสมอ) พร้อม `good_count`, `bad_count`, `good_pct`, `bad_pct`, และคะแนน `focus_sharpness` และจะเขียนประวัติสำรองลง **`~/atflower_device/logs/dispatch_log.csv`** เสมอแม้ Wi-Fi ขัดข้อง!
+
+---
+
+## 10. Troubleshooting Matrix (วิธีแก้ปัญหาที่พบบ่อยบน Pi 5 + AI HAT+ 2)
+
+| อาการที่พบ | สาเหตุ | วิธีแก้ไข |
+|---|---|---|
+| `HAILO_OUT_OF_PHYSICAL_DEVICES` | บริการอื่น (เช่น `hailo-ollama` สำหรับ LLM) จอง `/dev/hailo0` อยู่ | รัน `sudo systemctl disable --now hailo-ollama` แล้วรีสตาร์ต `atflower-ui` |
+| `ModuleNotFoundError: No module named 'hailo_platform'` | `.venv` ไม่ได้สร้างด้วย `--system-site-packages` หรือยังไม่ได้ลง `hailo-h10-all` | รัน `bash edge_rpi5/setup_rpi5.sh` ซ้ำ (สคริปต์จะสร้าง `.venv` ใหม่ให้ถูกต้องอัตโนมัติ) |
+| `dpkg` แจ้งแพ็กเกจชนกันตอนลง `hailo-h10-all` | มี `hailo-all` (ของ Hailo-8/8L) ค้างอยู่ในเครื่อง | รัน `sudo apt purge -y hailo-all && sudo apt autoremove -y && sudo apt install -y dkms hailo-h10-all && sudo reboot` |
+| `.hef` โหลดไม่ขึ้น / Parser Error | คอมไพล์ `.hef` ด้วย DFC คนละเวอร์ชันกับ `hailortcli --version` บน Pi 5 (หรือเผลอใช้ DFC v3.x) | เช็ก `hailortcli --version` บน Pi 5 แล้วใช้ DFC `5.x` เลขเดียวกันคอมไพล์ใหม่ใน Colab Cell `8.1` |
+| ยังไม่ได้โหลด DFC v5.x `.whl` | ยังไม่มีไฟล์ `.hef` ใน `models/` | เลือก **`NCNN Pi5`** จาก Dropdown บนจอ 7" ได้เลยทันที (เร็วกว่า ONNX 2.5–3×) |
+| PCIe หลุด / กล้อง USB ค้าง / `vcgencmd get_throttled` ไม่ใช่ `0x0` | ไฟเลี้ยงไม่พอหรือความร้อนสูงเมื่อต่อ AI HAT+ 2 + กล้อง + จอพร้อมกัน | เปลี่ยนใช้ Adapter แท้ **27W (5V/5A)** และติดตั้ง **Raspberry Pi Active Cooler** |
+| ภาพจากกล้อง ZW LRCP FHD เบลอ / นับพลาด | เลนส์ Manual Focus คลาดเคลื่อนหรือแสงน้อยเกินไป | หมุนวงแหวนเลนส์ดูค่า Focus Meter จนขึ้น **`SHARP (>= 120)`** และจัดแสงบนถาดให้สม่ำเสมอ |

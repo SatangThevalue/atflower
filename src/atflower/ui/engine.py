@@ -1,4 +1,4 @@
-"""Model registry, lazy cache, and unified inference engine for Gradio UI (supports .pt and .onnx)."""
+"""Model registry, lazy cache, and unified inference engine for Gradio UI (supports .hef, NCNN, .onnx, .pt)."""
 
 from __future__ import annotations
 
@@ -10,9 +10,16 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
 
 from atflower.config import ClassRegistry, load_class_registry
 from atflower.logging_utils import get_logger
+from atflower.ui.hailo_runtime import (
+    Hailo10HInferencer,
+    detect_rpi5_hardware_status,
+    has_hailo_device,
+    has_hailo_python_sdk,
+)
 from atflower.ui.visualizer import DetectionItem, ROIBox, filter_detections_by_roi_and_class
 
 logger = get_logger(__name__)
@@ -22,12 +29,13 @@ logger = get_logger(__name__)
 class DiscoveredModel:
     label: str
     model_key: str
-    format_type: str  # "pt" | "onnx" | "hef"
+    format_type: str  # "hef" | "hailo_model" | "ncnn" | "onnx" | "pt"
     path: Path
     best_count_conf: float = 0.25
     hailo_int8_conf: float = 0.20
-    runtime_target: str = "colab_pc"  # "colab_pc" | "rpi5_hailo10h"
+    runtime_target: str = "colab_pc"  # "colab_pc" | "rpi5_cpu_ncnn" | "rpi5_hailo10h"
     runnable_here: bool = True
+    bundle_name: str = ""
 
 
 @dataclass
@@ -44,8 +52,24 @@ class InferenceOutput:
     avg_confidence: float
 
 
+def _read_metadata_thresholds(model_dir: Path) -> dict[str, float]:
+    meta_path = model_dir / "metadata.yaml"
+    if not meta_path.is_file():
+        return {}
+    try:
+        meta = yaml.safe_load(meta_path.read_text(encoding="utf-8")) or {}
+        out: dict[str, float] = {}
+        if "best_count_conf" in meta:
+            out["best_count_conf"] = float(meta["best_count_conf"])
+        if "recommended_hailo_int8_conf" in meta:
+            out["hailo_int8_conf"] = float(meta["recommended_hailo_int8_conf"])
+        return out
+    except Exception:
+        return {}
+
+
 class ATFlowerInferenceEngine:
-    """Thread-safe lazy cache managing YOLOv8, YOLO11, and YOLO26 weights for Gradio inspection."""
+    """Thread-safe lazy cache managing YOLOv8, YOLO11, and YOLO26 across Hailo-10H .hef, NCNN, ONNX, and PyTorch."""
 
     def __init__(
         self,
@@ -59,8 +83,14 @@ class ATFlowerInferenceEngine:
         self.exports_dir = exports_dir
         self.reports_dir = reports_dir
         self._model_cache: dict[str, Any] = {}
+        self._hailo_cache: dict[str, Hailo10HInferencer] = {}
+        self.hardware_status: dict[str, Any] = detect_rpi5_hardware_status()
         self.calibrated_thresholds: dict[str, dict[str, float]] = self._load_calibrated_thresholds()
         self.discovered_models: dict[str, DiscoveredModel] = self.refresh_models()
+
+    def get_hardware_status_badge(self) -> str:
+        self.hardware_status = detect_rpi5_hardware_status()
+        return str(self.hardware_status["badge"])
 
     def _load_calibrated_thresholds(self) -> dict[str, dict[str, float]]:
         out: dict[str, dict[str, float]] = {}
@@ -74,19 +104,24 @@ class ATFlowerInferenceEngine:
                     }
             except Exception:
                 pass
-        if self.exports_dir and (self.exports_dir / "deployment_manifest.json").exists():
-            try:
-                data = json.loads((self.exports_dir / "deployment_manifest.json").read_text(encoding="utf-8"))
-                for m in data.get("models", []):
-                    out.setdefault(
-                        m["model_key"],
-                        {
-                            "best_count_conf": float(m.get("best_count_conf", 0.25)),
-                            "hailo_int8_conf": float(m.get("recommended_hailo_int8_conf", 0.20)),
-                        },
-                    )
-            except Exception:
-                pass
+        if self.exports_dir and self.exports_dir.is_dir():
+            manifests = [self.exports_dir / "deployment_manifest.json"]
+            manifests.extend(sorted(self.exports_dir.glob("*/deployment_manifest.json")))
+            for manifest_file in manifests:
+                if not manifest_file.is_file():
+                    continue
+                try:
+                    data = json.loads(manifest_file.read_text(encoding="utf-8"))
+                    for m in data.get("models", []):
+                        out.setdefault(
+                            m["model_key"],
+                            {
+                                "best_count_conf": float(m.get("best_count_conf", 0.25)),
+                                "hailo_int8_conf": float(m.get("recommended_hailo_int8_conf", 0.20)),
+                            },
+                        )
+                except Exception:
+                    pass
         return out
 
     def load_offline_benchmark_rows(self) -> list[dict[str, Any]]:
@@ -118,11 +153,41 @@ class ATFlowerInferenceEngine:
         except Exception:
             return []
 
+    def _collect_export_roots(self) -> list[tuple[str, Path]]:
+        """
+        Return `(bundle_prefix, export_root)` pairs supporting BOTH:
+          - Single experiment dir: `exports/<exp_id>/{yolov8,yolo11,yolo26}`
+          - User-agnostic Pi 5 models root: `~/atflower_device/models/<any_exp_id>/{yolov8,yolo11,yolo26}`
+        """
+        if not self.exports_dir or not self.exports_dir.exists():
+            return []
+        keys = ("yolov8", "yolo11", "yolo26")
+        roots: list[tuple[str, Path]] = []
+
+        # Direct children (flat layout)
+        if any((self.exports_dir / k).is_dir() for k in keys):
+            roots.append(("", self.exports_dir))
+
+        # Nested experiment/bundle directories (multi-bundle user-agnostic layout)
+        for child in sorted(self.exports_dir.iterdir()):
+            if not child.is_dir() or child.name in keys or child.name.startswith("."):
+                continue
+            if any((child / k).is_dir() for k in keys):
+                roots.append((child.name, child))
+
+        return roots
+
     def refresh_models(self) -> dict[str, DiscoveredModel]:
-        """Auto-discover trained `.pt` and exported `.onnx` models for yolov8, yolo11, yolo26."""
-        discovered: dict[str, DiscoveredModel] = {}
+        """Auto-discover `.hef`, `*_hailo_model/`, `*_ncnn_model/`, `.onnx`, and `.pt` across all versions."""
+        self.hardware_status = detect_rpi5_hardware_status()
+        self.calibrated_thresholds = self._load_calibrated_thresholds()
+        items: list[DiscoveredModel] = []
         keys = ("yolov8", "yolo11", "yolo26")
 
+        has_hailo_npu = has_hailo_device() and has_hailo_python_sdk()
+        is_arm64 = bool(self.hardware_status.get("is_arm64", False))
+
+        # 1. Trained PyTorch weights under runs_dir
         if self.runs_dir and self.runs_dir.exists():
             for key in keys:
                 weights_dir = self.runs_dir / key / "weights"
@@ -132,56 +197,122 @@ class ATFlowerInferenceEngine:
                 best_pt = named_pts[-1] if named_pts else (weights_dir / "best.pt")
                 if best_pt.exists():
                     cal = self.calibrated_thresholds.get(key, {})
-                    label = f"{key} (PyTorch .pt — {best_pt.name})"
-                    discovered[label] = DiscoveredModel(
-                        label=label,
-                        model_key=key,
-                        format_type="pt",
-                        path=best_pt,
-                        best_count_conf=cal.get("best_count_conf", 0.25),
-                        hailo_int8_conf=cal.get("hailo_int8_conf", 0.20),
+                    items.append(
+                        DiscoveredModel(
+                            label=f"{key} (PyTorch .pt — {best_pt.name})",
+                            model_key=key,
+                            format_type="pt",
+                            path=best_pt,
+                            best_count_conf=cal.get("best_count_conf", 0.25),
+                            hailo_int8_conf=cal.get("hailo_int8_conf", 0.20),
+                            runtime_target="colab_pc",
+                            runnable_here=True,
+                        )
                     )
 
-        has_hailo_npu = Path("/dev/hailo0").exists()
-
-        if self.exports_dir and self.exports_dir.exists():
+        # 2. Exported deployment bundles (Hailo-10H .hef, ARM64 NCNN, ONNX)
+        for bundle_name, exp_root in self._collect_export_roots():
+            prefix = f"[{bundle_name}] " if bundle_name else ""
             for key in keys:
-                exp_dir = self.exports_dir / key
+                exp_dir = exp_root / key
                 if not exp_dir.is_dir():
                     continue
-                named_onnx = sorted(exp_dir.glob("*.onnx"))
-                onnx_file = named_onnx[-1] if named_onnx else (exp_dir / f"{key}.onnx")
-                if onnx_file.exists():
-                    cal = self.calibrated_thresholds.get(key, {})
-                    label = f"{key} (ONNX — {onnx_file.name})"
-                    discovered[label] = DiscoveredModel(
-                        label=label,
-                        model_key=key,
-                        format_type="onnx",
-                        path=onnx_file,
-                        best_count_conf=cal.get("best_count_conf", 0.25),
-                        hailo_int8_conf=cal.get("hailo_int8_conf", 0.20),
-                        runtime_target="colab_pc",
-                        runnable_here=True,
+                meta_cal = _read_metadata_thresholds(exp_dir)
+                cal = {**self.calibrated_thresholds.get(key, {}), **meta_cal}
+                best_c = cal.get("best_count_conf", 0.25)
+                hailo_c = cal.get("hailo_int8_conf", round(max(0.05, best_c - 0.05), 4))
+
+                # 2a. Ultralytics `*_hailo_model/` bundle (preferred Hailo package)
+                hailo_dirs = sorted(p for p in exp_dir.glob("*_hailo_model") if p.is_dir())
+                if hailo_dirs:
+                    hdir = hailo_dirs[-1]
+                    items.append(
+                        DiscoveredModel(
+                            label=f"{prefix}{key} (Hailo-10H NPU — {hdir.name})",
+                            model_key=key,
+                            format_type="hailo_model",
+                            path=hdir,
+                            best_count_conf=best_c,
+                            hailo_int8_conf=hailo_c,
+                            runtime_target="rpi5_hailo10h",
+                            runnable_here=has_hailo_npu,
+                            bundle_name=bundle_name,
+                        )
                     )
 
-                # Discover Hailo-10H / Hailo-8 .hef models (runnable on RPi 5 + AI HAT+ 2)
+                # 2b. Standalone Hailo `.hef` (native VDevice runtime on Raspberry Pi 5 + AI HAT+ 2)
                 hef_candidates = sorted(exp_dir.glob("*hailo10h*.hef")) or sorted(exp_dir.glob("*.hef"))
                 if hef_candidates:
                     hef_file = hef_candidates[-1]
-                    cal = self.calibrated_thresholds.get(key, {})
-                    label = f"{key} (Hailo .hef — {hef_file.name})"
-                    discovered[label] = DiscoveredModel(
-                        label=label,
-                        model_key=key,
-                        format_type="hef",
-                        path=hef_file,
-                        best_count_conf=cal.get("best_count_conf", 0.25),
-                        hailo_int8_conf=cal.get("hailo_int8_conf", 0.20),
-                        runtime_target="rpi5_hailo10h",
-                        runnable_here=has_hailo_npu,
+                    items.append(
+                        DiscoveredModel(
+                            label=f"{prefix}{key} (Hailo .hef — {hef_file.name})",
+                            model_key=key,
+                            format_type="hef",
+                            path=hef_file,
+                            best_count_conf=best_c,
+                            hailo_int8_conf=hailo_c,
+                            runtime_target="rpi5_hailo10h",
+                            runnable_here=has_hailo_npu,
+                            bundle_name=bundle_name,
+                        )
                     )
 
+                # 2c. ARM64 NCNN (`*_ncnn_model/` — fast Raspberry Pi 5 CPU runtime)
+                ncnn_dirs = sorted(p for p in exp_dir.glob("*_ncnn_model") if p.is_dir())
+                if ncnn_dirs:
+                    ndir = ncnn_dirs[-1]
+                    items.append(
+                        DiscoveredModel(
+                            label=f"{prefix}{key} (NCNN Pi5 — {ndir.name})",
+                            model_key=key,
+                            format_type="ncnn",
+                            path=ndir,
+                            best_count_conf=best_c,
+                            hailo_int8_conf=hailo_c,
+                            runtime_target="rpi5_cpu_ncnn",
+                            runnable_here=True,
+                            bundle_name=bundle_name,
+                        )
+                    )
+
+                # 2d. Static ONNX (`.onnx`)
+                named_onnx = sorted(exp_dir.glob("*.onnx"))
+                onnx_file = named_onnx[-1] if named_onnx else (exp_dir / f"{key}.onnx")
+                if onnx_file.exists():
+                    items.append(
+                        DiscoveredModel(
+                            label=f"{prefix}{key} (ONNX — {onnx_file.name})",
+                            model_key=key,
+                            format_type="onnx",
+                            path=onnx_file,
+                            best_count_conf=best_c,
+                            hailo_int8_conf=hailo_c,
+                            runtime_target="colab_pc",
+                            runnable_here=True,
+                            bundle_name=bundle_name,
+                        )
+                    )
+
+        # Smart priority sorting based on active hardware
+        if has_hailo_npu:
+            fmt_rank = {"hailo_model": 0, "hef": 1, "ncnn": 2, "onnx": 3, "pt": 4}
+        elif is_arm64:
+            fmt_rank = {"ncnn": 0, "onnx": 1, "pt": 2, "hailo_model": 3, "hef": 4}
+        else:
+            fmt_rank = {"pt": 0, "ncnn": 1, "onnx": 2, "hailo_model": 3, "hef": 4}
+
+        key_rank = {"yolov8": 0, "yolo11": 1, "yolo26": 2}
+        items.sort(
+            key=lambda m: (
+                0 if m.runnable_here else 1,
+                fmt_rank.get(m.format_type, 9),
+                key_rank.get(m.model_key, 9),
+                m.label,
+            )
+        )
+
+        discovered = {m.label: m for m in items}
         self.discovered_models = discovered
         logger.debug("Discovered %d model(s) for Gradio UI: %s", len(discovered), list(discovered.keys()))
         return discovered
@@ -195,7 +326,8 @@ class ATFlowerInferenceEngine:
         spec = self.discovered_models.get(model_label)
         if spec is None:
             return 0.20 if simulate_hailo_int8 else 0.25
-        return spec.hailo_int8_conf if simulate_hailo_int8 else spec.best_count_conf
+        is_hailo = spec.format_type in ("hef", "hailo_model")
+        return spec.hailo_int8_conf if (simulate_hailo_int8 or is_hailo) else spec.best_count_conf
 
     def resolve_class_filter(self, filter_mode: str, selected_classes: list[str] | None = None) -> set[int] | None:
         if filter_mode == "Good Only (*_good)":
@@ -220,6 +352,16 @@ class ATFlowerInferenceEngine:
             self._model_cache[key] = YOLO(key, task="detect")
         return self._model_cache[key]
 
+    def _get_or_load_hailo(self, hef_path: Path, imgsz: int = 640) -> Hailo10HInferencer:
+        key = str(hef_path.resolve())
+        if key not in self._hailo_cache:
+            # Close any previously open HEF context so Hailo-10H single-VDevice stays clean
+            for old_key, runner in list(self._hailo_cache.items()):
+                runner.close()
+                del self._hailo_cache[old_key]
+            self._hailo_cache[key] = Hailo10HInferencer(hef_path, imgsz=imgsz)
+        return self._hailo_cache[key]
+
     def resolve_weight_path(self, model_label: str | None, custom_weight_path: str | None = None) -> tuple[Path, str]:
         if custom_weight_path and Path(custom_weight_path).exists():
             p = Path(custom_weight_path)
@@ -228,8 +370,8 @@ class ATFlowerInferenceEngine:
             spec = self.discovered_models[model_label]
             return spec.path, spec.label
         raise FileNotFoundError(
-            "No trained model found yet. Train models first via `atflower train`, "
-            "point `--runs-dir` / `--drive-root` to your Shared Drive experiment folder, "
+            "No trained model found yet. Train/export models first, unpack "
+            "`atflower_rpi5_deploy_<exp_id>.zip` into `~/atflower_device/models/`, "
             "or upload a `.pt` / `.onnx` weight file in the UI."
         )
 
@@ -246,45 +388,16 @@ class ATFlowerInferenceEngine:
         use_tracker: bool = False,
         persist_track: bool = False,
     ) -> InferenceOutput:
-        """Run detection (or ByteTrack tracking) on an RGB image and return structured counts."""
-        model = self._get_or_load_yolo(weight_path)
+        """Run detection on an RGB image (Native Hailo-10H `.hef`, Ultralytics `NCNN`/`.onnx`/`.pt`)."""
         h, w = image_rgb.shape[:2]
-        # Ultralytics expects BGR numpy arrays when passing ndarray directly
-        image_bgr = image_rgb[:, :, ::-1].copy()
-
-        t0 = time.perf_counter()
-        if use_tracker:
-            results = model.track(
-                source=image_bgr,
-                conf=conf,
-                iou=iou,
-                imgsz=imgsz,
-                max_det=max_det,
-                tracker="bytetrack.yaml",
-                persist=persist_track,
-                verbose=False,
-            )
-        else:
-            results = model.predict(
-                source=image_bgr,
-                conf=conf,
-                iou=iou,
-                imgsz=imgsz,
-                max_det=max_det,
-                verbose=False,
-            )
-        latency_ms = (time.perf_counter() - t0) * 1000.0
-
-        boxes = results[0].boxes
         raw_dets: list[DetectionItem] = []
-        if boxes is not None and len(boxes):
-            cls_list = boxes.cls.cpu().tolist()
-            conf_list = boxes.conf.cpu().tolist()
-            xyxy_list = boxes.xyxy.cpu().tolist()
-            id_list = boxes.id.cpu().tolist() if boxes.id is not None else [None] * len(cls_list)
 
-            for cid_f, score, xyxy, tid in zip(cls_list, conf_list, xyxy_list, id_list, strict=True):
-                cid = int(cid_f)
+        if weight_path.is_file() and weight_path.suffix.lower() == ".hef":
+            runner = self._get_or_load_hailo(weight_path, imgsz=imgsz)
+            t0 = time.perf_counter()
+            hailo_dets = runner.predict_rgb(image_rgb=image_rgb, conf=conf, iou=iou, max_det=max_det)
+            latency_ms = (time.perf_counter() - t0) * 1000.0
+            for cid, score, x1, y1, x2, y2 in hailo_dets:
                 cname = (
                     self.registry.id_to_name(cid)
                     if 0 <= cid < self.registry.num_classes
@@ -295,13 +408,67 @@ class ATFlowerInferenceEngine:
                         class_id=cid,
                         class_name=cname,
                         confidence=float(score),
-                        x1=float(xyxy[0]),
-                        y1=float(xyxy[1]),
-                        x2=float(xyxy[2]),
-                        y2=float(xyxy[3]),
-                        track_id=int(tid) if tid is not None else None,
+                        x1=float(x1),
+                        y1=float(y1),
+                        x2=float(x2),
+                        y2=float(y2),
+                        track_id=None,
                     )
                 )
+        else:
+            model = self._get_or_load_yolo(weight_path)
+            # Ultralytics expects BGR numpy arrays when passing ndarray directly
+            image_bgr = image_rgb[:, :, ::-1].copy()
+
+            t0 = time.perf_counter()
+            if use_tracker:
+                results = model.track(
+                    source=image_bgr,
+                    conf=conf,
+                    iou=iou,
+                    imgsz=imgsz,
+                    max_det=max_det,
+                    tracker="bytetrack.yaml",
+                    persist=persist_track,
+                    verbose=False,
+                )
+            else:
+                results = model.predict(
+                    source=image_bgr,
+                    conf=conf,
+                    iou=iou,
+                    imgsz=imgsz,
+                    max_det=max_det,
+                    verbose=False,
+                )
+            latency_ms = (time.perf_counter() - t0) * 1000.0
+
+            boxes = results[0].boxes
+            if boxes is not None and len(boxes):
+                cls_list = boxes.cls.cpu().tolist()
+                conf_list = boxes.conf.cpu().tolist()
+                xyxy_list = boxes.xyxy.cpu().tolist()
+                id_list = boxes.id.cpu().tolist() if boxes.id is not None else [None] * len(cls_list)
+
+                for cid_f, score, xyxy, tid in zip(cls_list, conf_list, xyxy_list, id_list, strict=True):
+                    cid = int(cid_f)
+                    cname = (
+                        self.registry.id_to_name(cid)
+                        if 0 <= cid < self.registry.num_classes
+                        else f"class_{cid}"
+                    )
+                    raw_dets.append(
+                        DetectionItem(
+                            class_id=cid,
+                            class_name=cname,
+                            confidence=float(score),
+                            x1=float(xyxy[0]),
+                            y1=float(xyxy[1]),
+                            x2=float(xyxy[2]),
+                            y2=float(xyxy[3]),
+                            track_id=int(tid) if tid is not None else None,
+                        )
+                    )
 
         filtered = filter_detections_by_roi_and_class(
             raw_dets, width=w, height=h, roi=roi, allowed_class_ids=allowed_class_ids

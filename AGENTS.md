@@ -20,7 +20,7 @@ Any AI coding agent (Antigravity, Claude Code, Codex, Cursor, etc.) working in t
 4. **Mandatory Data Cleansing**:
    - Deduplicate MD5 duplicates (`keep_most_boxes` handles the 40 duplicate pairs in `4_ dianthus_bad`), filter micro-boxes (`< 0.01`), and pre-resize high-res phone photos (`<= 1280px`) into `prepared/`.
 5. **Hailo RPi 5 Edge Compliance**:
-   - Export static-shape ONNX (`imgsz=640`, `opset=12`, `dynamic=False`, `nms=False`) + ORT parity check, and per-version Hailo `.hef` (preserving `a8_w8` matmul constraint for `yolo26`, INT8 calibration from `hailo_calib/`, and `recommended_hailo_int8_conf = best_count_conf - 0.05`).
+   - Export static-shape ONNX (`imgsz=640`, `opset=12`, `dynamic=False`, `nms=False`) + Stratified PyTorch-vs-ORT parity check, ARM64 `NCNN` (`_ncnn_model/`), portable relative-path `compile_all_hef.sh` (zero `/content/` paths), user-agnostic `atflower_rpi5_deploy_<exp_id>.zip`, and per-version Hailo-10H `.hef` (enforcing DFC v5.x for `hailo10h` via `uv` Python 3.11 venv, `nms_postprocess(..., classes=11)` for YOLOv8/11, `a8_w8` matmul constraint for `yolo26`, INT8 calibration from `hailo_calib/`, and `recommended_hailo_int8_conf = best_count_conf - 0.05`).
 6. **Shared Google Drive Workspace**:
    - Default Shared Drive URL: `https://drive.google.com/drive/u/0/folders/1LxrgSMJw82J2oMK3GpkX1j2kxwKOn0I0` (editable in Colab form / `configs/colab_drive.yaml`).
    - Resolve via `src/atflower/colab/drive_resolver.py` (works for both Owner and Gmail teammates).
