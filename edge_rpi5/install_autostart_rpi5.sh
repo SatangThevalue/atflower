@@ -127,7 +127,7 @@ exec "\${BROWSER}" \\
     --disable-session-crashed-bubble \\
     --check-for-update-interval=31536000 \\
     --autoplay-policy=no-user-gesture-required \\
-    "\${URL}"
+    "\${URL}/?__theme=dark"
 EOF
 chmod +x "${KIOSK_HELPER}"
 

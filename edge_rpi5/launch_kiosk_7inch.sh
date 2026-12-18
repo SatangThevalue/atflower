@@ -96,7 +96,7 @@ if [[ -n "${BROWSER}" ]]; then
         --noerrdialogs \
         --disable-infobars \
         --disable-session-crashed-bubble \
-        "${URL}"
+        "${URL}/?__theme=dark"
 else
     echo "[ATFlower Kiosk] Browser not found — open ${URL} manually. Press Ctrl+C to stop."
     wait "${UI_PID}"

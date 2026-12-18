@@ -51,14 +51,95 @@ from atflower.ui.visualizer import (
     draw_detections_on_rgb,
 )
 
+_FORCE_DARK_JS = """
+() => {
+    const lockDark = () => {
+        if (document.documentElement && !document.documentElement.classList.contains('dark')) {
+            document.documentElement.classList.add('dark');
+        }
+        if (document.body && !document.body.classList.contains('dark')) {
+            document.body.classList.add('dark');
+        }
+    };
+    lockDark();
+    if (!window.__atflowerDarkObserver) {
+        const obs = new MutationObserver(lockDark);
+        obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+        if (document.body) {
+            obs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        }
+        window.__atflowerDarkObserver = obs;
+    }
+}
+"""
+
+_FORCE_DARK_HEAD = """
+<script>
+(function () {
+  function lockDark() {
+    if (document.documentElement && !document.documentElement.classList.contains('dark')) {
+      document.documentElement.classList.add('dark');
+    }
+    if (document.body && !document.body.classList.contains('dark')) {
+      document.body.classList.add('dark');
+    }
+  }
+  lockDark();
+  document.addEventListener('DOMContentLoaded', function () {
+    lockDark();
+    var obs = new MutationObserver(lockDark);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    if (document.body) obs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  });
+})();
+</script>
+"""
+
 _KIOSK_800X480_STYLE = """
 <style>
-html, body { margin: 0 !important; padding: 0 !important; background: #0b1120 !important; overflow-x: hidden !important; }
+:root, html, body, .gradio-container, .dark {
+    color-scheme: dark !important;
+    --body-background-fill: #0b1120 !important;
+    --background-fill-primary: #111827 !important;
+    --background-fill-secondary: #1e293b !important;
+    --block-background-fill: #111827 !important;
+    --block-border-color: #334155 !important;
+    --block-label-background-fill: #1e293b !important;
+    --block-label-text-color: #e2e8f0 !important;
+    --block-title-text-color: #e2e8f0 !important;
+    --body-text-color: #f8fafc !important;
+    --body-text-color-subdued: #cbd5e1 !important;
+    --color-accent: #f97316 !important;
+    --border-color-primary: #334155 !important;
+    --border-color-accent: #60a5fa !important;
+    --input-background-fill: #1e293b !important;
+    --input-border-color: #475569 !important;
+    --input-placeholder-color: #94a3b8 !important;
+    --panel-background-fill: #0f172a !important;
+    --table-even-background-fill: #111827 !important;
+    --table-odd-background-fill: #1e293b !important;
+    --button-secondary-background-fill: #1e293b !important;
+    --button-secondary-background-fill-hover: #334155 !important;
+    --button-secondary-text-color: #f8fafc !important;
+    --button-secondary-border-color: #475569 !important;
+    --button-primary-background-fill: #ea580c !important;
+    --button-primary-background-fill-hover: #f97316 !important;
+    --button-primary-text-color: #ffffff !important;
+    --button-cancel-background-fill: #b91c1c !important;
+    --button-cancel-text-color: #ffffff !important;
+    --checkbox-background-color: #1e293b !important;
+    --checkbox-border-color: #64748b !important;
+    --checkbox-label-text-color: #f1f5f9 !important;
+    --slider-color: #f97316 !important;
+}
+html, body { margin: 0 !important; padding: 0 !important; background: #0b1120 !important; color: #f8fafc !important; overflow-x: hidden !important; }
 footer, .built-with { display: none !important; }
 .gradio-container, .gradio-container .contain, .gradio-container main {
     --layout-gap: 6px !important;
     --block-padding: 4px !important;
     --panel-padding: 4px !important;
+    background: #0b1120 !important;
+    color: #f8fafc !important;
     max-width: 800px !important;
     width: 100% !important;
     margin: 0 auto !important;
@@ -66,25 +147,46 @@ footer, .built-with { display: none !important; }
     overflow-x: hidden !important;
 }
 .gradio-container .tabs, .gradio-container .tab-wrapper { gap: 4px !important; margin: 0 !important; padding: 0 !important; }
-.gradio-container .tab-nav { margin-bottom: 4px !important; gap: 4px !important; padding: 0 !important; }
+.gradio-container .tab-nav { margin-bottom: 4px !important; gap: 4px !important; padding: 0 !important; border-bottom-color: #334155 !important; }
 .gradio-container .tab-nav button {
     padding: 4px 10px !important;
     font-size: 13px !important;
     font-weight: 700 !important;
     min-height: 30px !important;
+    color: #cbd5e1 !important;
+    background: transparent !important;
 }
-.gradio-container .tabitem { padding: 2px 0 0 0 !important; border: none !important; }
+.gradio-container .tab-nav button.selected {
+    color: #fb923c !important;
+    border-bottom-color: #f97316 !important;
+}
+.gradio-container .tabitem { padding: 2px 0 0 0 !important; border: none !important; background: transparent !important; }
 .gradio-container .html-container { padding: 0 !important; }
+.gradio-container button.secondary {
+    background: #1e293b !important;
+    border: 1px solid #475569 !important;
+    color: #f8fafc !important;
+}
+.gradio-container button.primary {
+    background: #ea580c !important;
+    border: 1px solid #f97316 !important;
+    color: #ffffff !important;
+}
+.gradio-container button.stop {
+    background: #b91c1c !important;
+    border: 1px solid #ef4444 !important;
+    color: #ffffff !important;
+}
 .atflower-kiosk-row { gap: 8px !important; align-items: stretch !important; }
 .atflower-kiosk-col { gap: 5px !important; min-width: 0 !important; }
 .atflower-status-strip {
-    background: #111c33;
-    border: 1px solid #243452;
-    color: #e2e8f0;
+    background: #132038 !important;
+    border: 1px solid #3b5278 !important;
+    color: #f8fafc !important;
     border-radius: 8px;
     padding: 4px 10px;
     font-size: 12.5px;
-    font-weight: 600;
+    font-weight: 700;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -92,6 +194,7 @@ footer, .built-with { display: none !important; }
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.atflower-status-strip * { color: #f8fafc !important; }
 .atflower-kpi-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -102,32 +205,37 @@ footer, .built-with { display: none !important; }
     padding: 5px 6px;
     text-align: center;
     line-height: 1.15;
-    border: 1px solid rgba(255,255,255,0.08);
+    border: 2px solid #334155;
 }
-.atflower-kpi-total { background: #172554; color: #eff6ff; border-color: #3b82f6; }
-.atflower-kpi-good  { background: #052e16; color: #dcfce7; border-color: #22c55e; }
-.atflower-kpi-bad   { background: #450a0a; color: #fee2e2; border-color: #ef4444; }
-.atflower-kpi-label { font-size: 12px; opacity: 0.92; font-weight: 700; white-space: nowrap; }
+.atflower-kpi-total { background: #1e3a8a !important; color: #ffffff !important; border-color: #60a5fa !important; }
+.atflower-kpi-total * { color: #ffffff !important; }
+.atflower-kpi-good  { background: #14532d !important; color: #f0fdf4 !important; border-color: #4ade80 !important; }
+.atflower-kpi-good * { color: #f0fdf4 !important; }
+.atflower-kpi-bad   { background: #7f1d1d !important; color: #fef2f2 !important; border-color: #f87171 !important; }
+.atflower-kpi-bad * { color: #fef2f2 !important; }
+.atflower-kpi-label { font-size: 12px; opacity: 0.96; font-weight: 700; white-space: nowrap; }
 .atflower-kpi-val   { font-size: 21px; font-weight: 900; margin-top: 1px; }
-.atflower-kpi-sub   { font-size: 11.5px; opacity: 0.9; font-weight: 700; }
+.atflower-kpi-sub   { font-size: 11.5px; opacity: 0.95; font-weight: 700; }
 .atflower-cls-card {
-    background: #0f172a;
-    border: 1px solid #1e293b;
+    background: #111c30 !important;
+    border: 1px solid #334155 !important;
     border-radius: 9px;
     padding: 6px 9px;
     height: 146px;
     overflow-y: auto;
     overflow-x: hidden;
-    color: #f1f5f9;
+    color: #f8fafc !important;
 }
+.atflower-cls-card span, .atflower-cls-card div, .atflower-cls-card b { color: #f8fafc !important; }
 .atflower-cls-title {
     font-size: 12px;
     font-weight: 700;
-    color: #94a3b8;
+    color: #cbd5e1 !important;
     margin-bottom: 5px;
     display: flex;
     justify-content: space-between;
 }
+.atflower-cls-title * { color: #cbd5e1 !important; }
 .atflower-cls-row {
     display: flex;
     align-items: center;
@@ -135,12 +243,14 @@ footer, .built-with { display: none !important; }
     padding: 4px 7px;
     margin-bottom: 4px;
     border-radius: 6px;
-    background: #162035;
+    background: #1b2a44 !important;
+    border: 1px solid #2b3f63 !important;
     font-size: 13.5px;
     gap: 6px;
 }
 .atflower-cls-name {
     font-weight: 700;
+    color: #ffffff !important;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -150,26 +260,46 @@ footer, .built-with { display: none !important; }
     font-weight: 800;
     font-size: 13.5px;
 }
-.atflower-cls-empty {
-    color: #94a3b8;
+.atflower-cls-empty, .atflower-cls-empty * {
+    color: #cbd5e1 !important;
     font-size: 13px;
     text-align: center;
     padding: 32px 6px;
     line-height: 1.45;
 }
-.atflower-good { color: #4ade80; font-weight: 800; }
-.atflower-bad  { color: #f87171; font-weight: 800; }
+.atflower-cls-empty b, .atflower-cls-empty code { padding: 0; color: #f8fafc !important; }
+.atflower-good, .atflower-cls-card .atflower-good, .atflower-table-card .atflower-good, #atflower-confirm-card .atflower-good {
+    color: #4ade80 !important;
+    font-weight: 800 !important;
+}
+.atflower-bad, .atflower-cls-card .atflower-bad, .atflower-table-card .atflower-bad, #atflower-confirm-card .atflower-bad {
+    color: #fca5a5 !important;
+    font-weight: 800 !important;
+}
 .atflower-api-bar {
-    background: #111827;
-    border: 1px solid #1f2937;
+    background: #132038 !important;
+    border: 1px solid #3b5278 !important;
     border-radius: 8px;
     padding: 4px 9px;
     font-size: 12.5px;
-    color: #cbd5e1;
+    color: #f8fafc !important;
     min-height: 26px;
     display: flex;
     align-items: center;
 }
+.atflower-api-bar * { color: #f8fafc !important; }
+.atflower-api-bar-ok {
+    background: #14532d !important;
+    border-color: #4ade80 !important;
+    color: #dcfce7 !important;
+}
+.atflower-api-bar-ok * { color: #dcfce7 !important; }
+.atflower-api-bar-err {
+    background: #7f1d1d !important;
+    border-color: #f87171 !important;
+    color: #fee2e2 !important;
+}
+.atflower-api-bar-err * { color: #fee2e2 !important; }
 #atflower-kiosk-actions button {
     min-height: 44px !important;
     font-size: 15px !important;
@@ -187,7 +317,7 @@ footer, .built-with { display: none !important; }
     inset: 0 !important;
     width: 100vw !important;
     height: 100vh !important;
-    background: rgba(2, 6, 23, 0.84) !important;
+    background: rgba(2, 6, 23, 0.86) !important;
     z-index: 9999 !important;
     display: flex !important;
     align-items: center !important;
@@ -199,11 +329,15 @@ footer, .built-with { display: none !important; }
     max-width: 95vw !important;
     max-height: 452px !important;
     background: #0f172a !important;
+    color: #f8fafc !important;
     border: 2px solid #38bdf8 !important;
     border-radius: 14px !important;
     padding: 14px 18px !important;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7) !important;
     overflow-y: auto !important;
+}
+#atflower-confirm-card div, #atflower-confirm-card span, #atflower-confirm-card b, #atflower-confirm-card code {
+    color: #f8fafc !important;
 }
 #atflower-confirm-btns button {
     min-height: 48px !important;
@@ -222,11 +356,14 @@ footer, .built-with { display: none !important; }
     padding-top: 4px !important;
     padding-bottom: 4px !important;
     font-size: 13px !important;
+    background: #1e293b !important;
+    color: #f8fafc !important;
+    border-color: #475569 !important;
 }
 .atflower-mini-strip {
-    background: #0f172a;
-    border: 1px solid #1e3a5f;
-    color: #e2e8f0;
+    background: #132038 !important;
+    border: 1px solid #3b5278 !important;
+    color: #f8fafc !important;
     border-radius: 8px;
     padding: 6px 10px;
     font-size: 12px;
@@ -235,9 +372,11 @@ footer, .built-with { display: none !important; }
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.atflower-mini-strip * { color: #f8fafc !important; }
+.atflower-mini-strip code { color: #93c5fd !important; background: transparent !important; }
 .atflower-subtabs > .tab-nav {
-    background: #0f172a !important;
-    border: 1px solid #1e293b !important;
+    background: #111c30 !important;
+    border: 1px solid #334155 !important;
     border-radius: 8px !important;
     padding: 2px 4px !important;
     margin-bottom: 5px !important;
@@ -246,10 +385,16 @@ footer, .built-with { display: none !important; }
     font-size: 12.5px !important;
     padding: 3px 10px !important;
     min-height: 26px !important;
+    color: #cbd5e1 !important;
+}
+.atflower-subtabs > .tab-nav button.selected {
+    color: #fb923c !important;
 }
 .atflower-compact-file {
     min-height: 68px !important;
     max-height: 76px !important;
+    background: #111c30 !important;
+    border-color: #475569 !important;
 }
 .atflower-compact-file .wrap,
 .atflower-compact-file .file-preview-holder,
@@ -261,6 +406,7 @@ footer, .built-with { display: none !important; }
     font-size: 12px !important;
     line-height: 1.2 !important;
     gap: 4px !important;
+    color: #e2e8f0 !important;
 }
 .atflower-compact-file .or {
     display: none !important;
@@ -273,10 +419,13 @@ footer, .built-with { display: none !important; }
 .atflower-api-form textarea {
     padding: 5px 8px !important;
     font-size: 12.5px !important;
+    background: #1e293b !important;
+    color: #f8fafc !important;
 }
 .atflower-api-form label > span {
     font-size: 11.5px !important;
     margin-bottom: 2px !important;
+    color: #cbd5e1 !important;
 }
 .atflower-upload-row,
 .atflower-delete-row,
@@ -285,13 +434,16 @@ footer, .built-with { display: none !important; }
     gap: 8px !important;
 }
 .atflower-table-card {
-    background: #0f172a;
-    border: 1px solid #1e293b;
+    background: #111c30 !important;
+    border: 1px solid #334155 !important;
     border-radius: 9px;
     padding: 8px 10px;
     overflow-y: auto;
     overflow-x: hidden;
-    color: #f1f5f9;
+    color: #f8fafc !important;
+}
+.atflower-table-card td, .atflower-table-card span, .atflower-table-card b, .atflower-table-card div {
+    color: #f8fafc !important;
 }
 .atflower-list-table {
     width: 100%;
@@ -301,24 +453,24 @@ footer, .built-with { display: none !important; }
 }
 .atflower-list-table th {
     text-align: left;
-    color: #94a3b8;
+    color: #cbd5e1 !important;
     font-weight: 700;
     padding: 4px 6px;
-    border-bottom: 1px solid #1e293b;
+    border-bottom: 1px solid #334155;
     white-space: nowrap;
 }
 .atflower-list-table td {
     padding: 6px 6px;
-    border-bottom: 1px solid rgba(30, 41, 59, 0.7);
+    border-bottom: 1px solid rgba(51, 65, 85, 0.7);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 .atflower-pill-ok {
     display: inline-block;
-    background: #052e16;
-    color: #4ade80;
-    border: 1px solid #16a34a;
+    background: #14532d !important;
+    color: #4ade80 !important;
+    border: 1px solid #22c55e !important;
     border-radius: 999px;
     padding: 1px 7px;
     font-size: 11px;
@@ -326,9 +478,9 @@ footer, .built-with { display: none !important; }
 }
 .atflower-pill-err {
     display: inline-block;
-    background: #450a0a;
-    color: #fca5a5;
-    border: 1px solid #dc2626;
+    background: #7f1d1d !important;
+    color: #fca5a5 !important;
+    border: 1px solid #ef4444 !important;
     border-radius: 999px;
     padding: 1px 7px;
     font-size: 11px;
@@ -336,9 +488,9 @@ footer, .built-with { display: none !important; }
 }
 .atflower-pill-tag {
     display: inline-block;
-    background: #172554;
-    color: #93c5fd;
-    border: 1px solid #2563eb;
+    background: #1e3a8a !important;
+    color: #bfdbfe !important;
+    border: 1px solid #60a5fa !important;
     border-radius: 6px;
     padding: 1px 6px;
     font-size: 11px;
@@ -348,14 +500,14 @@ footer, .built-with { display: none !important; }
 .atflower-bar-track {
     width: 100%;
     height: 8px;
-    background: #1e293b;
+    background: #1e293b !important;
     border-radius: 999px;
     overflow: hidden;
     display: flex;
     margin-top: 4px;
 }
-.atflower-bar-good { background: #22c55e; height: 100%; }
-.atflower-bar-bad  { background: #ef4444; height: 100%; }
+.atflower-bar-good { background: #22c55e !important; height: 100%; }
+.atflower-bar-bad  { background: #ef4444 !important; height: 100%; }
 </style>
 """
 
@@ -714,15 +866,18 @@ def render_dispatch_history_html(rows: list[dict[str, Any]]) -> str:
 
 _FULL_INSPECTOR_STYLE = """
 <style>
-.atflower-kpi { background: #0f172a; color: #f8fafc; border-radius: 10px; padding: 12px 16px; font-size: 15px; line-height: 1.5; }
+.atflower-kpi { background: #111c30 !important; color: #f8fafc !important; border: 1px solid #334155 !important; border-radius: 10px; padding: 12px 16px; font-size: 15px; line-height: 1.5; }
+.atflower-kpi * { color: #f8fafc !important; }
 .atflower-kpi .big { font-size: 22px; font-weight: 800; }
-.atflower-good { color: #4ade80; font-weight: 800; }
-.atflower-bad { color: #f87171; font-weight: 800; }
+.atflower-good, .atflower-kpi .atflower-good, .atflower-table-card .atflower-good { color: #4ade80 !important; font-weight: 800 !important; }
+.atflower-bad, .atflower-kpi .atflower-bad, .atflower-table-card .atflower-bad { color: #fca5a5 !important; font-weight: 800 !important; }
 .atflower-settings-topbar { align-items: center !important; gap: 8px !important; margin-bottom: 6px !important; }
 .atflower-mini-strip {
-    background: #0f172a; border: 1px solid #1e3a5f; color: #e2e8f0; border-radius: 8px;
+    background: #132038 !important; border: 1px solid #3b5278 !important; color: #f8fafc !important; border-radius: 8px;
     padding: 8px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.atflower-mini-strip * { color: #f8fafc !important; }
+.atflower-mini-strip code { color: #93c5fd !important; background: transparent !important; }
 .atflower-compact-file .wrap,
 .atflower-compact-file .file-preview-holder,
 .atflower-compact-file [data-testid="file"] {
@@ -730,15 +885,16 @@ _FULL_INSPECTOR_STYLE = """
 }
 .atflower-upload-row, .atflower-delete-row { align-items: center !important; gap: 10px !important; }
 .atflower-table-card {
-    background: #0f172a; border: 1px solid #1e293b; border-radius: 9px;
-    padding: 8px 12px; overflow-y: auto; overflow-x: hidden; color: #f1f5f9;
+    background: #111c30 !important; border: 1px solid #334155 !important; border-radius: 9px;
+    padding: 8px 12px; overflow-y: auto; overflow-x: hidden; color: #f8fafc !important;
 }
+.atflower-table-card td, .atflower-table-card span, .atflower-table-card b, .atflower-table-card div { color: #f8fafc !important; }
 .atflower-list-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
-.atflower-list-table th { text-align: left; color: #94a3b8; font-weight: 700; padding: 5px 6px; border-bottom: 1px solid #1e293b; }
-.atflower-list-table td { padding: 7px 6px; border-bottom: 1px solid rgba(30, 41, 59, 0.7); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.atflower-pill-ok { display: inline-block; background: #052e16; color: #4ade80; border: 1px solid #16a34a; border-radius: 999px; padding: 1px 8px; font-size: 11.5px; font-weight: 800; }
-.atflower-pill-err { display: inline-block; background: #450a0a; color: #fca5a5; border: 1px solid #dc2626; border-radius: 999px; padding: 1px 8px; font-size: 11.5px; font-weight: 800; }
-.atflower-pill-tag { display: inline-block; background: #172554; color: #93c5fd; border: 1px solid #2563eb; border-radius: 6px; padding: 1px 7px; font-size: 11.5px; font-weight: 700; margin-right: 4px; }
+.atflower-list-table th { text-align: left; color: #cbd5e1 !important; font-weight: 700; padding: 5px 6px; border-bottom: 1px solid #334155; }
+.atflower-list-table td { padding: 7px 6px; border-bottom: 1px solid rgba(51, 65, 85, 0.7); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atflower-pill-ok { display: inline-block; background: #14532d !important; color: #4ade80 !important; border: 1px solid #22c55e !important; border-radius: 999px; padding: 1px 8px; font-size: 11.5px; font-weight: 800; }
+.atflower-pill-err { display: inline-block; background: #7f1d1d !important; color: #fca5a5 !important; border: 1px solid #ef4444 !important; border-radius: 999px; padding: 1px 8px; font-size: 11.5px; font-weight: 800; }
+.atflower-pill-tag { display: inline-block; background: #1e3a8a !important; color: #bfdbfe !important; border: 1px solid #60a5fa !important; border-radius: 6px; padding: 1px 7px; font-size: 11.5px; font-weight: 700; margin-right: 4px; }
 </style>
 """
 
@@ -1653,13 +1809,13 @@ def build_gradio_app(
             recent_html, dl_upd = _recent_dispatch_html_and_dl()
             if res.success:
                 bar = (
-                    f"<div class='atflower-api-bar' style='border-color:#22c55e;color:#86efac;'>"
+                    f"<div class='atflower-api-bar atflower-api-bar-ok'>"
                     f"✅ ส่ง API สำเร็จ (HTTP {res.status_code}, {res.elapsed_ms} ms) — กด <b>📷 ถาดใหม่</b> ได้เลย</div>"
                 )
                 return gr.update(visible=False), bar, dl_upd, True, recent_html
             err_txt = html.escape(str(res.error or "Unknown error"))
             bar = (
-                f"<div class='atflower-api-bar' style='border-color:#ef4444;color:#fca5a5;'>"
+                f"<div class='atflower-api-bar atflower-api-bar-err'>"
                 f"❌ ส่งไม่สำเร็จ: {err_txt} (สำรองลง CSV แล้ว)</div>"
             )
             return gr.update(visible=False), bar, dl_upd, False, recent_html
@@ -1669,6 +1825,7 @@ def build_gradio_app(
         init_csv_val = str(dispatch_csv_path) if dispatch_csv_path.is_file() else None
         with gr.Blocks(title="ATFlower — 7-inch Inspection & Dispatch (800×480)") as demo:
             gr.HTML(_KIOSK_800X480_STYLE)
+            demo.load(fn=None, js=_FORCE_DARK_JS)
             api_state = gr.State(initial_api_settings.model_dump())
             latest_payload = gr.State(None)
             already_sent_state = gr.State(False)
@@ -2509,4 +2666,10 @@ def launch_gradio_ui(
         focus_threshold=focus_threshold,
         server_port=port,
     )
-    demo.launch(server_name=host, server_port=port, share=share, max_file_size="2gb")
+    demo.launch(
+        server_name=host,
+        server_port=port,
+        share=share,
+        max_file_size="2gb",
+        head=_FORCE_DARK_HEAD if ui_mode == "kiosk_7inch" else None,
+    )
