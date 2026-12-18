@@ -37,6 +37,7 @@ class ApiSettings(BaseModel):
     timeout_sec: float = Field(default=10.0, ge=1.0, le=120.0)
     device_id: str = "rpi5-aihat2-station01"
     include_zero_classes: bool = False
+    admin_pin: str = "0000"
 
 
 @dataclass
@@ -300,3 +301,29 @@ def append_dispatch_log(
             writer.writeheader()
         writer.writerow(row)
     return log_csv_path
+
+
+def load_recent_dispatch_rows(log_csv_path: Path, limit: int = 25) -> list[dict[str, Any]]:
+    """Read the most recent API dispatch log entries (newest first) for UI history tables."""
+    if not log_csv_path.is_file():
+        return []
+    rows: list[dict[str, Any]] = []
+    try:
+        with log_csv_path.open("r", newline="", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                rows.append(
+                    {
+                        "timestamp": row.get("timestamp_utc", ""),
+                        "status": row.get("api_status", ""),
+                        "total_count": row.get("total_count", "0"),
+                        "good_count": row.get("good_count", "0"),
+                        "bad_count": row.get("bad_count", "0"),
+                        "model_key": row.get("model_key", ""),
+                        "api_url": row.get("api_url", ""),
+                    }
+                )
+    except Exception as exc:
+        logger.warning("Failed reading dispatch log %s: %s", log_csv_path, exc)
+        return []
+    return list(reversed(rows[-max(1, int(limit)) :]))

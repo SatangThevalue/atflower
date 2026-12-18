@@ -344,6 +344,16 @@ class ATFlowerInferenceEngine:
         # Default: All 10 active flower classes (strictly excluding `0: background`)
         return set(self.registry.active_class_ids)
 
+    def clear_model_caches(self) -> None:
+        """Release loaded YOLO and Hailo-10H model handles (safe before overwriting/deleting bundles)."""
+        for runner in list(self._hailo_cache.values()):
+            try:
+                runner.close()
+            except Exception:
+                pass
+        self._hailo_cache.clear()
+        self._model_cache.clear()
+
     def _get_or_load_yolo(self, weight_path: Path) -> Any:
         key = str(weight_path.resolve())
         if key not in self._model_cache:

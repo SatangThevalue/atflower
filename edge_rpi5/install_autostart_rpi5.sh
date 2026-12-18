@@ -15,12 +15,25 @@
 #   Logs  : ~/atflower_device/logs
 #
 # Usage:
-#   bash edge_rpi5/install_autostart_rpi5.sh              # Install & enable autostart
-#   bash edge_rpi5/install_autostart_rpi5.sh --uninstall  # Disable & remove autostart
+#   bash edge_rpi5/install_autostart_rpi5.sh               # Install & enable autostart (LAN 0.0.0.0:7860)
+#   bash edge_rpi5/install_autostart_rpi5.sh --local-only  # Install with 127.0.0.1 only
+#   bash edge_rpi5/install_autostart_rpi5.sh --uninstall   # Disable & remove autostart
 # =============================================================================
 set -euo pipefail
 
-ACTION="${1:-install}"
+ACTION="install"
+BIND_HOST="${ATFLOWER_HOST:-0.0.0.0}"
+for arg in "$@"; do
+    case "${arg}" in
+        --uninstall|uninstall)
+            ACTION="uninstall"
+            ;;
+        --local-only)
+            BIND_HOST="127.0.0.1"
+            ;;
+    esac
+done
+
 PORT="${ATFLOWER_PORT:-7860}"
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEVICE_ROOT="${ATFLOWER_DEVICE_ROOT:-${HOME}/atflower_device}"
@@ -34,7 +47,7 @@ LABWC_AUTOSTART="${HOME}/.config/labwc/autostart"
 DESKTOP_AUTOSTART="${HOME}/.config/autostart/atflower-kiosk.desktop"
 RUN_USER="${USER:-$(id -un)}"
 
-if [[ "${ACTION}" == "--uninstall" || "${ACTION}" == "uninstall" ]]; then
+if [[ "${ACTION}" == "uninstall" ]]; then
     echo "[ATFlower Autostart] Disabling and removing autostart configuration..."
     sudo systemctl disable --now "${SERVICE_NAME}" 2>/dev/null || true
     sudo rm -f "${SERVICE_PATH}"
@@ -69,7 +82,7 @@ Type=simple
 User=${RUN_USER}
 WorkingDirectory=${APP_DIR}
 Environment=PYTHONUNBUFFERED=1
-ExecStart=${VENV_BIN} --config ${APP_DIR}/configs/pipeline.yaml ui --mode kiosk_7inch --host 127.0.0.1 --port ${PORT} --exports-dir ${MODELS_DIR} --api-settings-file ${CONFIG_FILE} --dispatch-log-dir ${LOGS_DIR}
+ExecStart=${VENV_BIN} --config ${APP_DIR}/configs/pipeline.yaml ui --mode kiosk_7inch --host ${BIND_HOST} --port ${PORT} --exports-dir ${MODELS_DIR} --api-settings-file ${CONFIG_FILE} --dispatch-log-dir ${LOGS_DIR}
 Restart=always
 RestartSec=3
 StandardOutput=append:${LOGS_DIR}/atflower_ui.log
@@ -133,11 +146,17 @@ Terminal=false
 X-GNOME-Autostart-enabled=true
 EOF
 
+LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 echo ""
 echo "============================================================================"
 echo " ATFlower Autostart Installed Successfully!"
 echo " - Service status : sudo systemctl status ${SERVICE_NAME}"
 echo " - Live logs      : journalctl -u ${SERVICE_NAME} -f"
+echo " - Bind Address   : ${BIND_HOST}:${PORT}"
+if [[ "${BIND_HOST}" == "0.0.0.0" && -n "${LAN_IP}" ]]; then
+echo " - LAN Web UI     : http://${LAN_IP}:${PORT}  (or http://$(hostname).local:${PORT})"
+echo " - Default PIN    : 0000 (for .zip upload / model delete / settings)"
+fi
 echo " - Models folder  : ${MODELS_DIR} (user-agnostic!)"
 echo " - Reminder       : Enable Desktop Autologin via 'sudo raspi-config'"
 echo "                    (System Options -> Boot / Auto Login -> Desktop Autologin)"

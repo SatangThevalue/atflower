@@ -10,7 +10,8 @@ Modes:
       5. Compare 3 Versions (YOLOv8 vs YOLO11 vs YOLO26 + Offline Test Scoreboard)
       6. Settings (API URL, HTTP Method, Auth Header/Key, Timeout, Device ID, Save & Test API)
   - `kiosk_7inch` (Touch-first 800x480 layout for Official Raspberry Pi 7-inch DSI Touchscreen):
-      Compact 2-Tab touch interface: [ตรวจนับ & ส่ง API] + [ตั้งค่า (Settings)].
+      Zero-scroll 3-Tab touch & LAN management interface:
+      [🌸 ตรวจนับดอกไม้] + [📊 รายละเอียด & ประวัติ] + [⚙️ โมเดล & ตั้งค่า (LAN + .zip + API)].
 """
 
 from __future__ import annotations
@@ -31,8 +32,15 @@ from atflower.ui.api_client import (
     append_dispatch_log,
     build_inspection_payload,
     load_api_settings,
+    load_recent_dispatch_rows,
     save_api_settings,
     send_inspection_to_api,
+)
+from atflower.ui.bundle_installer import (
+    delete_installed_bundle,
+    get_device_lan_telemetry,
+    install_model_bundle_zip,
+    list_installed_bundles,
 )
 from atflower.ui.engine import ATFlowerInferenceEngine, InferenceOutput
 from atflower.ui.video_runner import VideoProcessConfig, process_video_source
@@ -374,6 +382,41 @@ def render_kiosk_confirm_modal_html(
         "</div>"
     )
 
+def render_lan_telemetry_html(
+    models_root: Path | None,
+    server_port: int = 7860,
+    model_count: int = 0,
+) -> str:
+    """Render LAN Management URL & Raspberry Pi 5 hardware health card for Settings."""
+    info = get_device_lan_telemetry(models_root=models_root, port=server_port)
+    lan_url = html.escape(str(info["lan_url"]))
+    mdns_url = html.escape(str(info["mdns_url"]))
+    free_gb = float(info["disk_free_gb"])
+    total_gb = float(info["disk_total_gb"])
+    disk_color = "#f87171" if free_gb < 1.0 else ("#fbbf24" if free_gb < 2.0 else "#4ade80")
+    temp_c = info["cpu_temp_c"]
+    temp_str = f"{temp_c:.1f} °C" if temp_c is not None else "N/A"
+    throttle_str = html.escape(str(info["throttle"]))
+    hailo_str = "🟢 Hailo-10H NPU (/dev/hailo0)" if info["has_hailo"] else "💻 CPU / NCNN Mode"
+    models_dir_str = html.escape(str(info["models_root"]))
+    return (
+        "<div style='background:#0f172a;border:1px solid #1e3a5f;border-radius:10px;"
+        "padding:10px 14px;color:#e2e8f0;font-size:13px;line-height:1.55;'>"
+        "<div style='font-size:14.5px;font-weight:800;color:#38bdf8;margin-bottom:4px;'>"
+        "🌐 จัดการเครื่องผ่านวงแลน (LAN Management Console)</div>"
+        f"<div><b>เปิดจากคอม/มือถือในวงแลน:</b> <code style='color:#93c5fd;'>{lan_url}</code> "
+        f"&nbsp;หรือ&nbsp; <code style='color:#93c5fd;'>{mdns_url}</code></div>"
+        f"<div><b>💾 พื้นที่ MicroSD:</b> <span style='color:{disk_color};font-weight:800;'>"
+        f"{free_gb:.1f} GB ว่าง</span> / {total_gb:.1f} GB &nbsp;|&nbsp; "
+        f"<b>🌡️ CPU:</b> {temp_str} &nbsp;|&nbsp; <b>⚡ PSU:</b> <code>{throttle_str}</code></div>"
+        f"<div><b>🧠 AI Runtime:</b> {hailo_str} &nbsp;|&nbsp; "
+        f"<b>📦 โมเดลพร้อมรัน:</b> {model_count} โมเดล</div>"
+        f"<div style='font-size:11.5px;color:#94a3b8;margin-top:2px;'>"
+        f"📁 โฟลเดอร์เก็บแพ็กเกจโมเดล: <code>{models_dir_str}</code></div>"
+        "</div>"
+    )
+
+
 _FULL_INSPECTOR_STYLE = """
 <style>
 .atflower-kpi { background: #0f172a; color: #f8fafc; border-radius: 10px; padding: 12px 16px; font-size: 15px; line-height: 1.5; }
@@ -393,6 +436,7 @@ def build_gradio_app(
     default_api_auth_value: str = "",
     default_device_id: str = "rpi5-aihat2-station01",
     focus_threshold: float = 120.0,
+    server_port: int = 7860,
 ) -> gr.Blocks:
     """Construct the ATFlower Gradio Blocks app in `full_inspector` or `kiosk_7inch` (800x480) mode."""
     model_choices = engine.list_model_labels(include_non_runnable=False)
@@ -412,6 +456,11 @@ def build_gradio_app(
         else Path(tempfile.mkdtemp(prefix="atflower_dispatch_"))
     )
     dispatch_csv_path = resolved_log_dir / "dispatch_log.csv"
+    models_root_dir = (
+        engine.exports_dir
+        if engine.exports_dir is not None
+        else (Path.home() / "atflower_device" / "models")
+    )
 
     initial_api_settings = load_api_settings(
         settings_path=resolved_settings_path,
@@ -478,7 +527,207 @@ def build_gradio_app(
             return engine.discovered_models[model_label].model_key
         return fallback_tag
 
-    # ---- Shared Settings Handlers ----
+    # ---- Shared Admin PIN, LAN Bundle Manager & Settings Handlers ----
+    def _verify_admin_pin(
+        entered_pin: str | None,
+        settings_dict: dict[str, Any] | None,
+    ) -> tuple[bool, str]:
+        cfg = ApiSettings.model_validate(settings_dict or initial_api_settings.model_dump())
+        expected = (cfg.admin_pin or "").strip()
+        if not expected:
+            return True, ""
+        if (entered_pin or "").strip() == expected:
+            return True, ""
+        return (
+            False,
+            "🔒 **รหัส Admin PIN ไม่ถูกต้อง!** (ค่าเริ่มต้นคือ `0000` — กรุณากรอก Admin PIN ด้านบนก่อนดำเนินการ)",
+        )
+
+    def _bundles_df_and_choices() -> tuple[pd.DataFrame, list[str]]:
+        bundles = list_installed_bundles(models_root_dir)
+        cols = ["แพ็กเกจ (Bundle)", "ขนาด (MB)", "Hailo (.hef)", "NCNN", "ONNX", "PyTorch (.pt)"]
+        if not bundles:
+            return pd.DataFrame(columns=cols), []
+        rows = [
+            {
+                "แพ็กเกจ (Bundle)": b.bundle_name,
+                "ขนาด (MB)": b.size_mb,
+                "Hailo (.hef)": b.hef_count,
+                "NCNN": b.ncnn_count,
+                "ONNX": b.onnx_count,
+                "PyTorch (.pt)": b.pt_count,
+            }
+            for b in bundles
+        ]
+        return pd.DataFrame(rows), [b.bundle_name for b in bundles]
+
+    def _recent_dispatch_df() -> pd.DataFrame:
+        rows = load_recent_dispatch_rows(dispatch_csv_path, limit=25)
+        if not rows:
+            return pd.DataFrame(
+                columns=[
+                    "timestamp",
+                    "status",
+                    "total_count",
+                    "good_count",
+                    "bad_count",
+                    "model_key",
+                    "api_url",
+                ]
+            )
+        return pd.DataFrame(rows)
+
+    def _refresh_lan_telemetry_handler() -> tuple[str, pd.DataFrame, Any]:
+        choices = engine.list_model_labels(include_non_runnable=False)
+        bdf, bnames = _bundles_df_and_choices()
+        tel_html = render_lan_telemetry_html(models_root_dir, server_port, len(choices))
+        return tel_html, bdf, gr.update(choices=bnames, value=bnames[0] if bnames else None)
+
+    def _install_zip_bundle_handler(
+        zip_filepath: str | None,
+        entered_pin: str,
+        current_model: str | None,
+        settings_dict: dict[str, Any] | None,
+    ) -> tuple[Any, float, str, str, pd.DataFrame, Any, str, str]:
+        choices = engine.list_model_labels(include_non_runnable=False)
+        sel = current_model if current_model in choices else (choices[0] if choices else None)
+        cur_conf = engine.get_calibrated_conf(sel, False) if sel else 0.25
+        badge = engine.get_hardware_status_badge()
+        bdf, bnames = _bundles_df_and_choices()
+        tel_html = render_lan_telemetry_html(models_root_dir, server_port, len(choices))
+
+        ok, pin_err = _verify_admin_pin(entered_pin, settings_dict)
+        if not ok:
+            return (
+                gr.update(choices=choices, value=sel),
+                cur_conf,
+                f"**Runtime:** {badge} | พบ **{len(choices)}** โมเดลพร้อมรัน",
+                render_kiosk_status_strip(sel),
+                bdf,
+                gr.update(choices=bnames, value=bnames[0] if bnames else None),
+                tel_html,
+                pin_err,
+            )
+
+        if not zip_filepath:
+            return (
+                gr.update(choices=choices, value=sel),
+                cur_conf,
+                f"**Runtime:** {badge} | พบ **{len(choices)}** โมเดลพร้อมรัน",
+                render_kiosk_status_strip(sel),
+                bdf,
+                gr.update(choices=bnames, value=bnames[0] if bnames else None),
+                tel_html,
+                "⚠️ กรุณาเลือกไฟล์แพ็กเกจ `.zip` ก่อนกดติดตั้ง",
+            )
+
+        engine.clear_model_caches()
+        res = install_model_bundle_zip(Path(zip_filepath), models_root=models_root_dir)
+        if res.success:
+            if engine.exports_dir is None:
+                engine.exports_dir = models_root_dir
+            engine.refresh_models()
+
+        new_choices = engine.list_model_labels(include_non_runnable=False)
+        preferred = None
+        if res.success and res.bundle_name:
+            for lbl in new_choices:
+                spec = engine.discovered_models.get(lbl)
+                if spec and res.bundle_name in spec.path.parts:
+                    preferred = lbl
+                    break
+        new_sel = preferred or (current_model if current_model in new_choices else (new_choices[0] if new_choices else None))
+        new_conf = engine.get_calibrated_conf(new_sel, False) if new_sel else 0.25
+        new_badge = engine.get_hardware_status_badge()
+        new_bdf, new_bnames = _bundles_df_and_choices()
+        new_tel = render_lan_telemetry_html(models_root_dir, server_port, len(new_choices))
+        return (
+            gr.update(choices=new_choices, value=new_sel),
+            new_conf,
+            f"**Runtime:** {new_badge} | พบ **{len(new_choices)}** โมเดลพร้อมรัน",
+            render_kiosk_status_strip(new_sel),
+            new_bdf,
+            gr.update(choices=new_bnames, value=new_bnames[0] if new_bnames else None),
+            new_tel,
+            res.message,
+        )
+
+    def _delete_bundle_handler(
+        bundle_name: str | None,
+        confirm_delete: bool,
+        entered_pin: str,
+        current_model: str | None,
+        settings_dict: dict[str, Any] | None,
+    ) -> tuple[Any, float, str, str, pd.DataFrame, Any, bool, str, str]:
+        choices = engine.list_model_labels(include_non_runnable=False)
+        sel = current_model if current_model in choices else (choices[0] if choices else None)
+        cur_conf = engine.get_calibrated_conf(sel, False) if sel else 0.25
+        badge = engine.get_hardware_status_badge()
+        bdf, bnames = _bundles_df_and_choices()
+        tel_html = render_lan_telemetry_html(models_root_dir, server_port, len(choices))
+
+        ok, pin_err = _verify_admin_pin(entered_pin, settings_dict)
+        if not ok:
+            return (
+                gr.update(choices=choices, value=sel),
+                cur_conf,
+                f"**Runtime:** {badge} | พบ **{len(choices)}** โมเดลพร้อมรัน",
+                render_kiosk_status_strip(sel),
+                bdf,
+                gr.update(choices=bnames, value=bundle_name if bundle_name in bnames else (bnames[0] if bnames else None)),
+                False,
+                tel_html,
+                pin_err,
+            )
+
+        if not bundle_name:
+            return (
+                gr.update(choices=choices, value=sel),
+                cur_conf,
+                f"**Runtime:** {badge} | พบ **{len(choices)}** โมเดลพร้อมรัน",
+                render_kiosk_status_strip(sel),
+                bdf,
+                gr.update(choices=bnames, value=bnames[0] if bnames else None),
+                False,
+                tel_html,
+                "⚠️ กรุณาเลือกแพ็กเกจโมเดลเก่าที่ต้องการลบ",
+            )
+
+        if not confirm_delete:
+            return (
+                gr.update(choices=choices, value=sel),
+                cur_conf,
+                f"**Runtime:** {badge} | พบ **{len(choices)}** โมเดลพร้อมรัน",
+                render_kiosk_status_strip(sel),
+                bdf,
+                gr.update(choices=bnames, value=bundle_name if bundle_name in bnames else (bnames[0] if bnames else None)),
+                False,
+                tel_html,
+                "⚠️ กรุณาติ๊กช่อง **ยืนยันการลบถาวร** ก่อนกดปุ่มลบโมเดลเก่า",
+            )
+
+        engine.clear_model_caches()
+        res = delete_installed_bundle(bundle_name, models_root=models_root_dir)
+        engine.refresh_models()
+
+        new_choices = engine.list_model_labels(include_non_runnable=False)
+        new_sel = current_model if current_model in new_choices else (new_choices[0] if new_choices else None)
+        new_conf = engine.get_calibrated_conf(new_sel, False) if new_sel else 0.25
+        new_badge = engine.get_hardware_status_badge()
+        new_bdf, new_bnames = _bundles_df_and_choices()
+        new_tel = render_lan_telemetry_html(models_root_dir, server_port, len(new_choices))
+        return (
+            gr.update(choices=new_choices, value=new_sel),
+            new_conf,
+            f"**Runtime:** {new_badge} | พบ **{len(new_choices)}** โมเดลพร้อมรัน",
+            render_kiosk_status_strip(new_sel),
+            new_bdf,
+            gr.update(choices=new_bnames, value=new_bnames[0] if new_bnames else None),
+            False,
+            new_tel,
+            res.message,
+        )
+
     def _save_settings_handler(
         api_url: str,
         http_method: str,
@@ -487,7 +736,13 @@ def build_gradio_app(
         timeout_sec: float,
         device_id: str,
         include_zero: bool,
+        new_admin_pin: str,
+        entered_pin: str,
+        current_settings: dict[str, Any] | None,
     ) -> tuple[dict[str, Any], str]:
+        ok, pin_err = _verify_admin_pin(entered_pin, current_settings)
+        if not ok:
+            return (current_settings or initial_api_settings.model_dump()), pin_err
         cfg = ApiSettings(
             api_url=(api_url or "").strip(),
             http_method="PUT" if str(http_method).upper() == "PUT" else "POST",
@@ -496,13 +751,15 @@ def build_gradio_app(
             timeout_sec=max(1.0, float(timeout_sec or 10.0)),
             device_id=(device_id or "rpi5-aihat2-station01").strip(),
             include_zero_classes=bool(include_zero),
+            admin_pin=(new_admin_pin or "").strip(),
         )
         save_api_settings(cfg, resolved_settings_path)
         masked_auth = "***set***" if cfg.auth_header_value else "(none)"
+        pin_status = "เปิดใช้งาน (ล็อก Settings)" if cfg.admin_pin else "ปิดล็อก PIN"
         msg = (
-            f"บันทึกการตั้งค่าเรียบร้อย -> `{resolved_settings_path}`\n"
+            f"✅ บันทึกการตั้งค่าเรียบร้อย -> `{resolved_settings_path}`\n"
             f"- **API URL:** `{cfg.api_url or '(ยังไม่ได้กรอก)'}` ({cfg.http_method})\n"
-            f"- **Auth Header:** `{cfg.auth_header_name}` = `{masked_auth}` | **Device ID:** `{cfg.device_id}`"
+            f"- **Auth Header:** `{cfg.auth_header_name}` = `{masked_auth}` | **Device ID:** `{cfg.device_id}` | **Admin PIN:** `{pin_status}`"
         )
         return cfg.model_dump(), msg
 
@@ -514,9 +771,24 @@ def build_gradio_app(
         timeout_sec: float,
         device_id: str,
         include_zero: bool,
+        new_admin_pin: str,
+        entered_pin: str,
+        current_settings: dict[str, Any] | None,
     ) -> tuple[dict[str, Any], str]:
+        ok, pin_err = _verify_admin_pin(entered_pin, current_settings)
+        if not ok:
+            return (current_settings or initial_api_settings.model_dump()), pin_err
         cfg_dict, _ = _save_settings_handler(
-            api_url, http_method, auth_header_name, auth_header_value, timeout_sec, device_id, include_zero
+            api_url,
+            http_method,
+            auth_header_name,
+            auth_header_value,
+            timeout_sec,
+            device_id,
+            include_zero,
+            new_admin_pin,
+            entered_pin,
+            current_settings,
         )
         cfg = ApiSettings.model_validate(cfg_dict)
         sample_payload = {
@@ -1055,26 +1327,34 @@ def build_gradio_app(
         def _kiosk_confirm_dispatch(
             payload: dict[str, Any] | None,
             settings_dict: dict[str, Any],
-        ) -> tuple[Any, str, str | None, bool]:
+        ) -> tuple[Any, str, str | None, bool, pd.DataFrame]:
             if not payload:
-                return gr.update(visible=False), "<div class='atflower-api-bar'>⚠️ ไม่พบข้อมูลผลนับ</div>", None, False
+                return (
+                    gr.update(visible=False),
+                    "<div class='atflower-api-bar'>⚠️ ไม่พบข้อมูลผลนับ</div>",
+                    None,
+                    False,
+                    _recent_dispatch_df(),
+                )
             cfg = ApiSettings.model_validate(settings_dict or initial_api_settings.model_dump())
             payload_to_send = {**payload, "device_id": cfg.device_id}
             res = send_inspection_to_api(payload_to_send, cfg)
             log_file = append_dispatch_log(dispatch_csv_path, payload_to_send, res)
+            recent_df = _recent_dispatch_df()
             if res.success:
                 bar = (
                     f"<div class='atflower-api-bar' style='border-color:#22c55e;color:#86efac;'>"
                     f"✅ ส่ง API สำเร็จ (HTTP {res.status_code}, {res.elapsed_ms} ms) — กด <b>📷 ถาดใหม่</b> ได้เลย</div>"
                 )
-                return gr.update(visible=False), bar, str(log_file), True
+                return gr.update(visible=False), bar, str(log_file), True, recent_df
             err_txt = html.escape(str(res.error or "Unknown error"))
             bar = (
                 f"<div class='atflower-api-bar' style='border-color:#ef4444;color:#fca5a5;'>"
                 f"❌ ส่งไม่สำเร็จ: {err_txt} (สำรองลง CSV แล้ว)</div>"
             )
-            return gr.update(visible=False), bar, str(log_file), False
+            return gr.update(visible=False), bar, str(log_file), False, recent_df
 
+        init_bundles_df, init_bundle_names = _bundles_df_and_choices()
         with gr.Blocks(title="ATFlower — 7-inch Inspection & Dispatch (800×480)") as demo:
             gr.HTML(_KIOSK_800X480_STYLE)
             api_state = gr.State(initial_api_settings.model_dump())
@@ -1118,19 +1398,30 @@ def build_gradio_app(
             with gr.Tab("📊 รายละเอียด & ประวัติ"):
                 k_species_df = gr.Dataframe(label="สรุปดี/เสีย แยกรายสายพันธุ์ (%)", interactive=False)
                 with gr.Row():
-                    k_json_preview = gr.Code(label="JSON Payload ล่าสุด", language="json")
+                    k_refresh_hist_btn = gr.Button("🔄 รีเฟรชประวัติการส่ง API", size="sm")
                     k_log_file = gr.File(label="ดาวน์โหลดประวัติ dispatch_log.csv")
+                k_dispatch_df = gr.Dataframe(
+                    value=_recent_dispatch_df(),
+                    label="ประวัติการส่ง API ล่าสุด (25 รายการ)",
+                    interactive=False,
+                )
+                k_json_preview = gr.Code(label="JSON Payload ล่าสุด", language="json")
 
-            # ---- TAB 3: Model Switcher & API Settings ----
+            # ---- TAB 3: Model Switcher, LAN Management (.zip Update/Delete) & API Settings ----
             with gr.Tab("⚙️ โมเดล & ตั้งค่า"):
+                k_telemetry_html = gr.HTML(
+                    render_lan_telemetry_html(models_root_dir, server_port, len(model_choices))
+                )
+                with gr.Row():
+                    k_telemetry_refresh_btn = gr.Button("🔄 รีเฟรชสถานะเครื่อง & พื้นที่ MicroSD", size="sm")
+                    k_refresh_btn = gr.Button("🔄 สแกนโมเดลใหม่", size="sm")
+
                 with gr.Row():
                     k_model_dd = gr.Dropdown(
                         choices=model_choices,
                         value=default_model,
                         label="เลือกโมเดล YOLO (YOLOv8 / YOLO11 / YOLO26 — .hef / NCNN / ONNX)",
-                        scale=7,
                     )
-                    k_refresh_btn = gr.Button("🔄 รีเฟรชโมเดล", size="sm", scale=2)
                 k_hw_md = gr.Markdown(f"**Runtime:** {hw_badge} | พบ **{len(model_choices)}** โมเดลพร้อมรัน")
                 with gr.Row():
                     k_conf = gr.Slider(0.05, 0.95, value=init_kiosk_conf, step=0.01, label="Confidence (ปรับตามรุ่นอัตโนมัติ)")
@@ -1140,9 +1431,43 @@ def build_gradio_app(
                     k_hailo_sim = gr.Checkbox(value=False, label="Hailo INT8 (-0.05)")
                 with gr.Row():
                     k_note = gr.Textbox(label="หมายเหตุ / รหัสล็อต (Optional)", value="")
-                    k_custom_w = gr.File(label="อัปโหลดน้ำหนัก (.pt / .onnx / .hef)", type="filepath")
+                    k_custom_w = gr.File(label="อัปโหลดน้ำหนักเดี่ยว (.pt / .onnx / .hef)", type="filepath")
 
-                gr.Markdown("### ตั้งค่า API ปลายทาง (API Dispatch)")
+                gr.Markdown("### 🔐 ยืนยันตัวตนผู้ดูแล (Admin PIN) สำหรับอัปเดต/ลบโมเดลและบันทึกตั้งค่า")
+                k_admin_pin = gr.Textbox(
+                    value="",
+                    label="Admin PIN (ค่าเริ่มต้น: 0000)",
+                    placeholder="กรอก 0000 หรือ PIN ที่ตั้งไว้",
+                    type="password",
+                )
+
+                gr.Markdown("### 📦 อัปเดต & ลบแพ็กเกจโมเดล (`.zip`) ผ่านเว็บ/วงแลน")
+                with gr.Row():
+                    k_zip_upload = gr.File(
+                        label="อัปโหลดไฟล์ atflower_rpi5_deploy_*.zip จาก Colab Stage 4",
+                        file_types=[".zip"],
+                        type="filepath",
+                    )
+                    k_zip_install_btn = gr.Button("📦 ติดตั้งแพ็กเกจ (.zip) & รีเฟรชโมเดล", variant="primary")
+                k_zip_status = gr.Markdown()
+
+                k_bundles_df = gr.Dataframe(
+                    value=init_bundles_df,
+                    label="แพ็กเกจโมเดลที่ติดตั้งในเครื่อง (ลบแพ็กเกจเก่าเพื่อคืนพื้นที่ MicroSD)",
+                    interactive=False,
+                )
+                with gr.Row():
+                    k_del_dd = gr.Dropdown(
+                        choices=init_bundle_names,
+                        value=init_bundle_names[0] if init_bundle_names else None,
+                        label="เลือกแพ็กเกจโมเดลเก่าที่จะลบ",
+                        scale=4,
+                    )
+                    k_del_confirm = gr.Checkbox(value=False, label="ยืนยันการลบถาวร", scale=2)
+                    k_del_btn = gr.Button("🗑️ ลบโมเดลเก่า", variant="stop", scale=2)
+                k_del_status = gr.Markdown()
+
+                gr.Markdown("### 📡 ตั้งค่า API ปลายทาง & Admin PIN")
                 with gr.Row():
                     s_url = gr.Textbox(value=initial_api_settings.api_url, label="API URL (http/https)", placeholder="https://api.example.com/v1/flower-counts")
                     s_method = gr.Dropdown(["POST", "PUT"], value=initial_api_settings.http_method, label="Method")
@@ -1152,10 +1477,15 @@ def build_gradio_app(
                 with gr.Row():
                     s_timeout = gr.Number(value=initial_api_settings.timeout_sec, label="Timeout (sec)")
                     s_dev = gr.Textbox(value=initial_api_settings.device_id, label="Device ID")
+                    s_new_pin = gr.Textbox(
+                        value=initial_api_settings.admin_pin,
+                        label="ตั้ง/เปลี่ยน Admin PIN (เว้นว่าง = ปิดล็อก)",
+                        type="password",
+                    )
                     s_zero = gr.Checkbox(value=initial_api_settings.include_zero_classes, label="ส่งครบ 10 คลาส (รวม 0)")
                 with gr.Row():
-                    s_save_btn = gr.Button("บันทึกการตั้งค่า", variant="primary")
-                    s_test_btn = gr.Button("ทดสอบ API", variant="secondary")
+                    s_save_btn = gr.Button("💾 บันทึกการตั้งค่า", variant="primary")
+                    s_test_btn = gr.Button("🧪 ทดสอบ API", variant="secondary")
                 s_msg = gr.Markdown()
 
             # ---- Centered Touchscreen API Confirmation Popup Modal ----
@@ -1167,10 +1497,49 @@ def build_gradio_app(
                         k_confirm_ok_btn = gr.Button("✅ ยืนยันส่ง API เลย", variant="primary")
 
             # ---- Event Wiring ----
+            k_refresh_hist_btn.click(
+                fn=_recent_dispatch_df,
+                inputs=[],
+                outputs=[k_dispatch_df],
+            )
+            k_telemetry_refresh_btn.click(
+                fn=_refresh_lan_telemetry_handler,
+                inputs=[],
+                outputs=[k_telemetry_html, k_bundles_df, k_del_dd],
+            )
             k_refresh_btn.click(
                 fn=_kiosk_refresh_models,
                 inputs=[k_model_dd],
                 outputs=[k_model_dd, k_conf, k_hw_md, k_status_strip],
+            )
+            k_zip_install_btn.click(
+                fn=_install_zip_bundle_handler,
+                inputs=[k_zip_upload, k_admin_pin, k_model_dd, api_state],
+                outputs=[
+                    k_model_dd,
+                    k_conf,
+                    k_hw_md,
+                    k_status_strip,
+                    k_bundles_df,
+                    k_del_dd,
+                    k_telemetry_html,
+                    k_zip_status,
+                ],
+            )
+            k_del_btn.click(
+                fn=_delete_bundle_handler,
+                inputs=[k_del_dd, k_del_confirm, k_admin_pin, k_model_dd, api_state],
+                outputs=[
+                    k_model_dd,
+                    k_conf,
+                    k_hw_md,
+                    k_status_strip,
+                    k_bundles_df,
+                    k_del_dd,
+                    k_del_confirm,
+                    k_telemetry_html,
+                    k_del_status,
+                ],
             )
             k_model_dd.change(
                 fn=_kiosk_on_model_change,
@@ -1229,16 +1598,16 @@ def build_gradio_app(
             k_confirm_ok_btn.click(
                 fn=_kiosk_confirm_dispatch,
                 inputs=[latest_payload, api_state],
-                outputs=[k_confirm_modal, k_api_bar, k_log_file, already_sent_state],
+                outputs=[k_confirm_modal, k_api_bar, k_log_file, already_sent_state, k_dispatch_df],
             )
             s_save_btn.click(
                 fn=_save_settings_handler,
-                inputs=[s_url, s_method, s_hname, s_hval, s_timeout, s_dev, s_zero],
+                inputs=[s_url, s_method, s_hname, s_hval, s_timeout, s_dev, s_zero, s_new_pin, k_admin_pin, api_state],
                 outputs=[api_state, s_msg],
             )
             s_test_btn.click(
                 fn=_test_api_handler,
-                inputs=[s_url, s_method, s_hname, s_hval, s_timeout, s_dev, s_zero],
+                inputs=[s_url, s_method, s_hname, s_hval, s_timeout, s_dev, s_zero, s_new_pin, k_admin_pin, api_state],
                 outputs=[api_state, s_msg],
             )
         return demo
@@ -1534,10 +1903,50 @@ def build_gradio_app(
                 outputs=[cmp_out1, cmp_out2, cmp_out3, cmp_live_df],
             )
 
-        # ---- TAB 6: Settings (API Dispatch & Device Config) ----
-        with gr.Tab("6. Settings (API & Device)"):
+        # ---- TAB 6: Settings (LAN, .zip Model Manager & API Dispatch) ----
+        with gr.Tab("6. Settings (API, LAN & Models)"):
+            init_full_bundles_df, init_full_bundle_names = _bundles_df_and_choices()
+            set_telemetry_html = gr.HTML(
+                render_lan_telemetry_html(models_root_dir, server_port, len(model_choices))
+            )
+            set_telemetry_refresh_btn = gr.Button("🔄 รีเฟรชสถานะเครื่อง & พื้นที่ MicroSD", size="sm")
+
+            gr.Markdown("### 🔐 ยืนยันตัวตนผู้ดูแล (Admin PIN)")
+            set_admin_pin = gr.Textbox(
+                value="",
+                label="Admin PIN สำหรับอัปเดต/ลบโมเดล และบันทึกการตั้งค่า (ค่าเริ่มต้น: 0000)",
+                placeholder="กรอก 0000 หรือ PIN ที่ตั้งไว้",
+                type="password",
+            )
+
+            gr.Markdown("### 📦 อัปเดต & ลบแพ็กเกจโมเดล (`.zip`) ผ่านเว็บ/วงแลน")
+            with gr.Row():
+                set_zip_upload = gr.File(
+                    label="อัปโหลดไฟล์ atflower_rpi5_deploy_*.zip จาก Colab Stage 4",
+                    file_types=[".zip"],
+                    type="filepath",
+                )
+                set_zip_install_btn = gr.Button("📦 ติดตั้งแพ็กเกจ (.zip) & รีเฟรชโมเดล", variant="primary")
+            set_zip_status = gr.Markdown()
+
+            set_bundles_df = gr.Dataframe(
+                value=init_full_bundles_df,
+                label="แพ็กเกจโมเดลที่ติดตั้งในเครื่อง",
+                interactive=False,
+            )
+            with gr.Row():
+                set_del_dd = gr.Dropdown(
+                    choices=init_full_bundle_names,
+                    value=init_full_bundle_names[0] if init_full_bundle_names else None,
+                    label="เลือกแพ็กเกจโมเดลเก่าที่จะลบ",
+                    scale=4,
+                )
+                set_del_confirm = gr.Checkbox(value=False, label="ยืนยันการลบถาวร", scale=2)
+                set_del_btn = gr.Button("🗑️ ลบโมเดลเก่า", variant="stop", scale=2)
+            set_del_status = gr.Markdown()
+
             gr.Markdown(
-                "### ตั้งค่าปลายทาง API สำหรับปุ่ม **ส่งผลไปที่ API (Send Result to API)**\n"
+                "### 📡 ตั้งค่าปลายทาง API สำหรับปุ่ม **ส่งผลไปที่ API (Send Result to API)**\n"
                 f"ค่าที่บันทึกจะถูกเก็บลงไฟล์ Local (`{resolved_settings_path}`, `chmod 600`) และไม่ถูก Commit ขึ้น GitHub"
             )
             with gr.Row():
@@ -1560,23 +1969,128 @@ def build_gradio_app(
             with gr.Row():
                 set_timeout = gr.Number(value=initial_api_settings.timeout_sec, label="Timeout (วินาที)")
                 set_dev = gr.Textbox(value=initial_api_settings.device_id, label="Device ID (รหัสเครื่องต้นแบบ)")
+                set_new_pin = gr.Textbox(
+                    value=initial_api_settings.admin_pin,
+                    label="ตั้ง/เปลี่ยน Admin PIN (เว้นว่าง = ปิดล็อก)",
+                    type="password",
+                )
                 set_zero = gr.Checkbox(
                     value=initial_api_settings.include_zero_classes,
                     label="ส่งครบทั้ง 10 คลาส (รวมคลาสที่นับได้ 0)",
                 )
             with gr.Row():
-                set_save_btn = gr.Button("บันทึกการตั้งค่า (Save Settings)", variant="primary")
-                set_test_btn = gr.Button("ทดสอบการเชื่อมต่อ API (Test Send)", variant="secondary")
+                set_save_btn = gr.Button("💾 บันทึกการตั้งค่า (Save Settings)", variant="primary")
+                set_test_btn = gr.Button("🧪 ทดสอบการเชื่อมต่อ API (Test Send)", variant="secondary")
             set_status = gr.Markdown()
 
+            def _full_install_zip(
+                zip_filepath: str | None,
+                entered_pin: str,
+                current_model: str | None,
+                settings_dict: dict[str, Any] | None,
+            ) -> tuple[Any, Any, Any, Any, Any, Any, Any, float, pd.DataFrame, Any, str, str]:
+                dd_upd, new_conf, _hw, _strip, bdf, del_upd, tel_html, msg = _install_zip_bundle_handler(
+                    zip_filepath, entered_pin, current_model, settings_dict
+                )
+                choices = engine.list_model_labels(include_non_runnable=False)
+                m1 = choices[0] if len(choices) > 0 else None
+                m2 = choices[1] if len(choices) > 1 else m1
+                m3 = choices[2] if len(choices) > 2 else m1
+                return (
+                    dd_upd,
+                    dd_upd,
+                    dd_upd,
+                    dd_upd,
+                    gr.update(choices=choices, value=m1),
+                    gr.update(choices=choices, value=m2),
+                    gr.update(choices=choices, value=m3),
+                    new_conf,
+                    bdf,
+                    del_upd,
+                    tel_html,
+                    msg,
+                )
+
+            def _full_delete_bundle(
+                bundle_name: str | None,
+                confirm_delete: bool,
+                entered_pin: str,
+                current_model: str | None,
+                settings_dict: dict[str, Any] | None,
+            ) -> tuple[Any, Any, Any, Any, Any, Any, Any, float, pd.DataFrame, Any, bool, str, str]:
+                dd_upd, new_conf, _hw, _strip, bdf, del_upd, c_val, tel_html, msg = _delete_bundle_handler(
+                    bundle_name, confirm_delete, entered_pin, current_model, settings_dict
+                )
+                choices = engine.list_model_labels(include_non_runnable=False)
+                m1 = choices[0] if len(choices) > 0 else None
+                m2 = choices[1] if len(choices) > 1 else m1
+                m3 = choices[2] if len(choices) > 2 else m1
+                return (
+                    dd_upd,
+                    dd_upd,
+                    dd_upd,
+                    dd_upd,
+                    gr.update(choices=choices, value=m1),
+                    gr.update(choices=choices, value=m2),
+                    gr.update(choices=choices, value=m3),
+                    new_conf,
+                    bdf,
+                    del_upd,
+                    c_val,
+                    tel_html,
+                    msg,
+                )
+
+            set_telemetry_refresh_btn.click(
+                fn=_refresh_lan_telemetry_handler,
+                inputs=[],
+                outputs=[set_telemetry_html, set_bundles_df, set_del_dd],
+            )
+            set_zip_install_btn.click(
+                fn=_full_install_zip,
+                inputs=[set_zip_upload, set_admin_pin, ins_model_dd, api_state],
+                outputs=[
+                    ins_model_dd,
+                    img_model_dd,
+                    vid_model_dd,
+                    cam_model_dd,
+                    cmp_m1,
+                    cmp_m2,
+                    cmp_m3,
+                    ins_conf,
+                    set_bundles_df,
+                    set_del_dd,
+                    set_telemetry_html,
+                    set_zip_status,
+                ],
+            )
+            set_del_btn.click(
+                fn=_full_delete_bundle,
+                inputs=[set_del_dd, set_del_confirm, set_admin_pin, ins_model_dd, api_state],
+                outputs=[
+                    ins_model_dd,
+                    img_model_dd,
+                    vid_model_dd,
+                    cam_model_dd,
+                    cmp_m1,
+                    cmp_m2,
+                    cmp_m3,
+                    ins_conf,
+                    set_bundles_df,
+                    set_del_dd,
+                    set_del_confirm,
+                    set_telemetry_html,
+                    set_del_status,
+                ],
+            )
             set_save_btn.click(
                 fn=_save_settings_handler,
-                inputs=[set_url, set_method, set_hname, set_hval, set_timeout, set_dev, set_zero],
+                inputs=[set_url, set_method, set_hname, set_hval, set_timeout, set_dev, set_zero, set_new_pin, set_admin_pin, api_state],
                 outputs=[api_state, set_status],
             )
             set_test_btn.click(
                 fn=_test_api_handler,
-                inputs=[set_url, set_method, set_hname, set_hval, set_timeout, set_dev, set_zero],
+                inputs=[set_url, set_method, set_hname, set_hval, set_timeout, set_dev, set_zero, set_new_pin, set_admin_pin, api_state],
                 outputs=[api_state, set_status],
             )
 
@@ -1614,5 +2128,6 @@ def launch_gradio_ui(
         default_api_auth_value=default_api_auth_value,
         default_device_id=default_device_id,
         focus_threshold=focus_threshold,
+        server_port=port,
     )
-    demo.launch(server_name=host, server_port=port, share=share)
+    demo.launch(server_name=host, server_port=port, share=share, max_file_size="2gb")

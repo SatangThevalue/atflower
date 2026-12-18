@@ -152,16 +152,24 @@ bash edge_rpi5/health_check_rpi5.sh
 
 ---
 
-## 7. การใช้งานจอสัมผัส 7 นิ้ว DSI (`800×480`) — เลือกสลับครบทุกรุ่นบน UI
+## 7. การใช้งานจอสัมผัส 7 นิ้ว DSI (`800×480`) & การจัดการผ่านวงแลน (`0.0.0.0:7860`)
 
-### โหมด A: หน้าจอสัมผัส Kiosk `800×480` พร้อมปุ่มยิง API (แนะนำสำหรับใช้งานรับซื้อจริง)
+### โหมด A: หน้าจอสัมผัส Kiosk `800×480` แบบ Zero-Scroll 3 แท็บ + LAN Console (แนะนำสำหรับใช้งานจริง)
 ```bash
 cd ~/atflower_device/app
-bash edge_rpi5/launch_kiosk_7inch.sh
+bash edge_rpi5/launch_kiosk_7inch.sh              # ค่าเริ่มต้น: เปิดรับวงแลน 0.0.0.0:7860 อัตโนมัติ
+# (หากต้องการจำกัดเฉพาะในตัวเครื่อง Pi 5 ให้เติม --local-only)
 ```
-- **สลับโมเดลได้ทันทีบนแท็บแรก (`ตรวจนับ & ส่ง API`):** มี Dropdown แสดงครบทั้ง `YOLOv8`, `YOLO11`, `YOLO26` ทุกฟอร์แมต (`.hef` Hailo-10H จะเรียงไว้บนสุดเมื่อ NPU พร้อม ตามด้วย `NCNN` และ `.onnx`)
-- **ปรับ Confidence อัตโนมัติตามรุ่น:** แตะเปลี่ยนรุ่นเมื่อไหร่ ระบบปรับค่า Confidence เป็น `recommended_hailo_int8_conf` (สำหรับ `.hef`) หรือ `best_count_conf` (สำหรับ `NCNN`/`.onnx`) ให้ทันที
-- **อัปเดตโมเดลใหม่ไม่ต้องรีสตาร์ตเครื่อง:** แตกไฟล์ `.zip` รอบใหม่ลง `~/atflower_device/models/` แล้วแตะปุ่ม **`🔄 รีเฟรชโมเดล`** บนจอ 7" ได้เลย!
+- **แท็บ 1 `🌸 ตรวจนับดอกไม้` (Zero-Scroll พอดีจอ `800×480` เป๊ะ):**
+  - **ฝั่งซ้าย:** กรอบภาพสลับอัตโนมัติ (ก่อนนับเป็นกล้อง/อัปโหลด → กดนับแล้วสลับเป็นภาพตีกรอบ YOLO ชัดเต็มตา พร้อมปุ่ม **`📷 ถาดใหม่ / ล้างภาพ`** และ **`👁️ ดูภาพต้นฉบับ`**)
+  - **ฝั่งขวา:** แถบสถานะ 1 บรรทัด (รุ่นโมเดล + Focus Meter + Latency) → การ์ด KPI 3 ใบ (**รวม / ดี / เสีย**) → รายการคลาสที่พบ (`ID 1..10`) กว้างเต็ม 100% → ปุ่มใหญ่ 2 ปุ่ม (**`🔍 1. นับดอกไม้`** / **`📤 2. ส่งผล API`**)
+  - **หน้าต่าง Popup ยืนยันก่อนส่ง API:** เมื่อแตะ `📤 2. ส่งผล API` จะขึ้นหน้าต่างสรุปยอดรวม/ดี/เสีย/รายคลาส และปลายทาง API พร้อมปุ่ม **`❌ ยกเลิก`** / **`✅ ยืนยันส่ง API เลย`** และเตือนอัตโนมัติหากกดส่งถาดเดิมซ้ำ!
+- **แท็บ 2 `📊 รายละเอียด & ประวัติ`:** ตารางสรุปรายสายพันธุ์ (`%`), ตาราง **ประวัติการส่ง API ล่าสุด 25 รายการ**, JSON Payload ล่าสุด, และปุ่มดาวน์โหลด `dispatch_log.csv`
+- **แท็บ 3 `⚙️ โมเดล & ตั้งค่า` (จัดการผ่านคอมพ์/มือถือในวงแลนได้ทันที!):**
+  - **🌐 LAN Management Console:** เปิดเบราว์เซอร์จากคอมพ์หรือมือถือในวง Wi-Fi/LAN เดียวกันที่ **`http://<IP-ของ-Pi5>:7860`** (หรือ `http://<hostname>.local:7860`) — ในหน้าจอจะแสดง URL, **พื้นที่ MicroSD คงเหลือ**, **อุณหภูมิ CPU**, **สถานะไฟ 27W (`vcgencmd get_throttled`)**, และสถานะชิป **Hailo-10H** แบบเรียลไทม์
+  - **🔐 Admin PIN (ค่าเริ่มต้น: `0000`):** ป้องกันมือเผลอกดในหน้าตั้งค่า (เปลี่ยนรหัสหรือเว้นว่างเพื่อปิดล็อกได้ในส่วนตั้งค่า API โดยไม่กระทบการทำงานของพนักงานในแท็บ 1)
+  - **📦 อัปเดตโมเดลผ่านเว็บ (ไม่ต้อง SSH / ไม่ต้องถอด SD Card!):** กรอก PIN `0000` → เลือกไฟล์ **`atflower_rpi5_deploy_<exp_id>.zip`** จาก Colab Stage 4 → กด **`📦 ติดตั้งแพ็กเกจ (.zip) & รีเฟรชโมเดล`** ระบบจะตรวจสอบความปลอดภัย (กัน Zip-Slip, เช็กพื้นที่ MicroSD, เช็กไฟล์โมเดลจริง) แตกไฟล์ลง `~/atflower_device/models/<exp_id>/` และอัปเดต Dropdown ให้อัตโนมัติทันที!
+  - **🗑️ ลบโมเดลเก่าคืนพื้นที่ MicroSD:** ดูขนาดแต่ละแพ็กเกจในตาราง → เลือกแพ็กเกจเก่า → ติ๊ก **`ยืนยันการลบถาวร`** → กด **`🗑️ ลบโมเดลเก่า`** (คืนพื้นที่และรีเฟรช Dropdown ทันทีโดยไม่รีสตาร์ตเครื่อง)
 
 ### โหมด B: Lightweight OpenCV HUD (สำหรับทดสอบกล้อง/FPS สดแบบเบาสุด)
 ```bash
@@ -180,9 +188,9 @@ bash edge_rpi5/launch_kiosk_7inch.sh
 # 1. ตั้ง Raspberry Pi OS ให้เข้าหน้า Desktop อัตโนมัติ (System Options -> Boot / Auto Login -> Desktop Autologin)
 sudo raspi-config
 
-# 2. ติดตั้งระบบเปิดอัตโนมัติ 2 ชั้น (systemd Service + Chromium Kiosk 800x480)
+# 2. ติดตั้งระบบเปิดอัตโนมัติ 2 ชั้น (systemd Service เปิด 0.0.0.0:7860 + Chromium Kiosk 800x480)
 cd ~/atflower_device/app
-bash edge_rpi5/install_autostart_rpi5.sh
+bash edge_rpi5/install_autostart_rpi5.sh          # ค่าเริ่มต้นเปิด LAN 0.0.0.0:7860 (หรือเติม --local-only)
 
 # 3. รีบูตเพื่อทดสอบการเปิดเครื่องจริง!
 sudo reboot
@@ -194,6 +202,7 @@ sudo reboot
 | ตรวจสถานะบริการ UI | `sudo systemctl status atflower-ui` |
 | ดู Log สดแบบเรียลไทม์ | `journalctl -u atflower-ui -f` |
 | อัปเดตโค้ดใหม่จาก GitHub (`git pull`) | `cd ~/atflower_device/app && git pull origin main && sudo systemctl restart atflower-ui` |
+| อัปเดต/ลบโมเดล `.zip` จากคอมพ์ในวงแลน | เปิด `http://<IP-ของ-Pi5>:7860` → แท็บ `⚙️ โมเดล & ตั้งค่า` → กรอก Admin PIN `0000` |
 | ออกจากหน้าจอ Kiosk ชั่วคราว | กด `Alt+F4` หรือ `Ctrl+W` บนคีย์บอร์ด (หรือเข้าผ่าน SSH) |
 | ปิดโหมดเปิดอัตโนมัติ (Uninstall) | `bash ~/atflower_device/app/edge_rpi5/install_autostart_rpi5.sh --uninstall` |
 | ตรวจสุขภาพเครื่องทั้ง 10 รายการ | `bash ~/atflower_device/app/edge_rpi5/health_check_rpi5.sh` |
@@ -202,8 +211,8 @@ sudo reboot
 
 ## 9. การเชื่อมระบบรับซื้อผ่าน API Dispatch
 
-1. บนหน้าจอสัมผัส 7" แตะแท็บ **ตั้งค่า (Settings)** → กรอก **`API URL`**, HTTP Method (`POST`/`PUT`), `Auth Header Name`, `API Key / Bearer Token`, และ `Device ID` → กด **บันทึกการตั้งค่า** (เก็บลง `~/atflower_device/config/api_settings.json`, `chmod 600`) และกด **ทดสอบ API**
-2. ทุกครั้งที่กด **2. ส่งผลไป API** ระบบจะส่ง JSON ที่มีเฉพาะคลาสที่ใช้งานจริง `ID 1..10` (ข้าม `0: background` เสมอ) พร้อม `good_count`, `bad_count`, `good_pct`, `bad_pct`, และคะแนน `focus_sharpness` และจะเขียนประวัติสำรองลง **`~/atflower_device/logs/dispatch_log.csv`** เสมอแม้ Wi-Fi ขัดข้อง!
+1. บนหน้าจอสัมผัส 7" หรือเบราว์เซอร์ในวงแลน (`http://<IP-ของ-Pi5>:7860`) แตะแท็บ **`⚙️ โมเดล & ตั้งค่า`** → กรอก **Admin PIN (`0000`)** → กรอก **`API URL`**, HTTP Method (`POST`/`PUT`), `Auth Header Name`, `API Key / Bearer Token`, และ `Device ID` → กด **`💾 บันทึกการตั้งค่า`** (เก็บลง `~/atflower_device/config/api_settings.json`, `chmod 600`) และกด **`🧪 ทดสอบ API`**
+2. ทุกครั้งที่กด **`📤 2. ส่งผล API`** → ยืนยันในหน้าต่าง Popup ระบบจะส่ง JSON ที่มีเฉพาะคลาสที่ใช้งานจริง `ID 1..10` (ข้าม `0: background` เสมอ) พร้อม `good_count`, `bad_count`, `good_pct`, `bad_pct`, และคะแนน `focus_sharpness` และจะเขียนประวัติสำรองลง **`~/atflower_device/logs/dispatch_log.csv`** พร้อมแสดงย้อนหลัง 25 รายการในแท็บ **`📊 รายละเอียด & ประวัติ`** เสมอแม้ Wi-Fi ขัดข้อง!
 
 ---
 

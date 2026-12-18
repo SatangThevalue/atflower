@@ -317,3 +317,127 @@ def test_white_tray_focus_sharpness_and_kiosk_confirm_modal(repo_root: Path) -> 
 
     modal_repeat = render_kiosk_confirm_modal_html(payload, cfg, already_sent=True)
     assert "เคยกดส่งไปที่ API สำเร็จแล้ว" in modal_repeat
+
+
+def test_zip_bundle_install_delete_lan_telemetry_and_admin_pin(repo_root: Path, tmp_path: Path) -> None:
+    import zipfile
+
+    from atflower.ui.api_client import (
+        ApiDispatchResult,
+        ApiSettings,
+        append_dispatch_log,
+        load_api_settings,
+        load_recent_dispatch_rows,
+        save_api_settings,
+    )
+    from atflower.ui.bundle_installer import (
+        delete_installed_bundle,
+        get_device_lan_telemetry,
+        install_model_bundle_zip,
+        list_installed_bundles,
+    )
+    from atflower.ui.gradio_app import build_gradio_app, render_lan_telemetry_html
+
+    models_root = tmp_path / "models"
+    models_root.mkdir()
+
+    # 1. Default Admin PIN = "0000" and persists cleanly
+    default_cfg = ApiSettings()
+    assert default_cfg.admin_pin == "0000"
+    settings_path = tmp_path / "api_settings.json"
+    save_api_settings(default_cfg, settings_path)
+    assert load_api_settings(settings_path).admin_pin == "0000"
+
+    # 2. Wrapped .zip bundle (standard Stage 4 export)
+    wrapped_zip = tmp_path / "atflower_rpi5_deploy_exp_v2.zip"
+    with zipfile.ZipFile(wrapped_zip, "w") as zf:
+        zf.writestr("exp_v2/yolov8/atflower_yolov8s_exp_v2_img640_ncnn_model/model.ncnn.param", "param\n")
+        zf.writestr("exp_v2/yolov8/atflower_yolov8s_exp_v2_img640_ncnn_model/model.ncnn.bin", b"\x00\x01")
+        zf.writestr("exp_v2/yolov8/atflower_yolov8s_exp_v2_img640.onnx", b"onnxdata")
+        zf.writestr("exp_v2/yolov8/metadata.yaml", "best_count_conf: 0.30\n")
+
+    res_wrap = install_model_bundle_zip(wrapped_zip, models_root)
+    assert res_wrap.success is True
+    assert res_wrap.bundle_name == "exp_v2"
+    assert res_wrap.ncnn_count == 1
+    assert res_wrap.onnx_count == 1
+    assert (models_root / "exp_v2" / "yolov8" / "atflower_yolov8s_exp_v2_img640.onnx").is_file()
+
+    # 3. Flat .zip bundle (no top-level wrapper folder) — also verify CWD stays intact!
+    flat_zip = tmp_path / "atflower_rpi5_deploy_scale_m.zip"
+    with zipfile.ZipFile(flat_zip, "w") as zf:
+        zf.writestr("yolo11/atflower_yolo11m_scale_m_img640.onnx", b"onnxm")
+
+    res_flat = install_model_bundle_zip(flat_zip, models_root)
+    assert res_flat.success is True
+    assert res_flat.bundle_name == "scale_m"
+    assert res_flat.onnx_count == 1
+    assert (repo_root / "configs" / "classes.txt").is_file()  # Defensive check: never touches CWD!
+
+    # 4. Security: reject Zip-Slip traversal
+    evil_zip = tmp_path / "evil.zip"
+    with zipfile.ZipFile(evil_zip, "w") as zf:
+        zf.writestr("../escape.onnx", b"bad")
+    res_evil = install_model_bundle_zip(evil_zip, models_root)
+    assert res_evil.success is False
+    assert "Zip-Slip" in res_evil.message
+
+    # 5. Reject .zip with no model files
+    empty_model_zip = tmp_path / "no_models.zip"
+    with zipfile.ZipFile(empty_model_zip, "w") as zf:
+        zf.writestr("readme.txt", "hello")
+    res_nomodel = install_model_bundle_zip(empty_model_zip, models_root)
+    assert res_nomodel.success is False
+
+    # 6. List installed bundles & verify traversal-safe delete
+    bundles = list_installed_bundles(models_root)
+    assert [b.bundle_name for b in bundles] == ["exp_v2", "scale_m"]
+
+    assert delete_installed_bundle("../models", models_root).success is False
+    assert delete_installed_bundle("exp_v2/yolov8", models_root).success is False
+
+    del_res = delete_installed_bundle("scale_m", models_root)
+    assert del_res.success is True
+    assert not (models_root / "scale_m").exists()
+    assert [b.bundle_name for b in list_installed_bundles(models_root)] == ["exp_v2"]
+
+    # 7. LAN telemetry & Recent dispatch rows (newest first)
+    tel = get_device_lan_telemetry(models_root=models_root, port=7865)
+    assert ":7865" in tel["lan_url"]
+    assert tel["disk_total_gb"] > 0
+    tel_html = render_lan_telemetry_html(models_root, server_port=7865, model_count=2)
+    assert "LAN Management Console" in tel_html and ":7865" in tel_html
+
+    csv_path = tmp_path / "dispatch_log.csv"
+    for idx in (1, 2):
+        append_dispatch_log(
+            csv_path,
+            {
+                "timestamp_utc": f"2026-12-18T00:00:0{idx}Z",
+                "device_id": "rpi5-test",
+                "model_key": "yolov8",
+                "summary": {"total_count": idx, "good_count": idx, "bad_count": 0, "good_pct": 100.0, "bad_pct": 0.0},
+                "classes": [],
+            },
+            ApiDispatchResult(
+                success=True,
+                status_code=200,
+                elapsed_ms=12.0,
+                response_preview="OK",
+                error=None,
+                api_url="https://api.example.com/v1/counts",
+                http_method="POST",
+            ),
+        )
+    recent = load_recent_dispatch_rows(csv_path, limit=10)
+    assert len(recent) == 2
+    assert recent[0]["total_count"] == "2"  # newest first
+
+    # 8. Both Gradio UI modes construct cleanly with installed models
+    engine = ATFlowerInferenceEngine(
+        classes_file=repo_root / "configs" / "classes.txt",
+        exports_dir=models_root,
+    )
+    kiosk_app = build_gradio_app(engine=engine, ui_mode="kiosk_7inch", api_settings_path=settings_path, server_port=7865)
+    full_app = build_gradio_app(engine=engine, ui_mode="full_inspector", api_settings_path=settings_path, server_port=7865)
+    assert kiosk_app is not None and full_app is not None
