@@ -10,8 +10,8 @@ Modes:
       5. Compare 3 Versions (YOLOv8 vs YOLO11 vs YOLO26 + Offline Test Scoreboard)
       6. Settings (API URL, HTTP Method, Auth Header/Key, Timeout, Device ID, Save & Test API)
   - `kiosk_7inch` (Touch-first 800x480 layout for Official Raspberry Pi 7-inch DSI Touchscreen):
-      Zero-scroll 3-Tab touch & LAN management interface:
-      [ตรวจนับดอกไม้] + [รายละเอียด & ประวัติ] + [โมเดล & ตั้งค่า (LAN + .zip + API)].
+      Zero-scroll 4-Tab touch & LAN management interface:
+      [ตรวจนับดอกไม้] + [รายละเอียด & ประวัติ] + [โมเดล & ตั้งค่า] + [ระบบ & ปิดเครื่อง].
 """
 
 from __future__ import annotations
@@ -41,6 +41,13 @@ from atflower.ui.bundle_installer import (
     get_device_lan_telemetry,
     install_model_bundle_zip,
     list_installed_bundles,
+)
+from atflower.ui.device_power import (
+    exit_kiosk_browser,
+    get_default_kiosk_pid_file,
+    is_raspberry_pi_edge,
+    reboot_device,
+    shutdown_device,
 )
 from atflower.ui.engine import ATFlowerInferenceEngine, InferenceOutput
 from atflower.ui.video_runner import VideoProcessConfig, process_video_source
@@ -110,6 +117,9 @@ _SVG_PATHS: dict[str, str] = {
     "cpu": "<rect x='4' y='4' width='16' height='16' rx='2'/><rect x='9' y='9' width='6' height='6'/><line x1='9' y1='1' x2='9' y2='4'/><line x1='15' y1='1' x2='15' y2='4'/><line x1='9' y1='20' x2='9' y2='23'/><line x1='15' y1='20' x2='15' y2='23'/>",
     "box": "<path d='M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z'/><polyline points='3.27 6.96 12 12.01 20.73 6.96'/><line x1='12' y1='22.08' x2='12' y2='12'/>",
     "folder": "<path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'/>",
+    "power": "<path d='M18.36 6.64a9 9 0 1 1-12.73 0'/><line x1='12' y1='2' x2='12' y2='12'/>",
+    "refresh": "<polyline points='23 4 23 10 17 10'/><path d='M20.49 15a9 9 0 1 1-2.12-9.36L23 10'/>",
+    "logout": "<path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/><polyline points='16 17 21 12 16 7'/><line x1='21' y1='12' x2='9' y2='12'/>",
 }
 
 
@@ -385,6 +395,8 @@ footer, .built-with { display: none !important; }
     padding: 10px !important;
 }
 #atflower-confirm-card {
+    flex: 0 0 auto !important;
+    height: auto !important;
     width: 660px !important;
     max-width: 95vw !important;
     max-height: 452px !important;
@@ -503,11 +515,48 @@ footer, .built-with { display: none !important; }
     background: #475569;
     border-radius: 4px;
 }
-#atflower-confirm-btns button {
+#atflower-confirm-btns button,
+#atflower-power-btns button {
     min-height: 48px !important;
     font-size: 15px !important;
     font-weight: 800 !important;
     border-radius: 10px !important;
+}
+#atflower-power-actions {
+    gap: 10px !important;
+    margin-top: 6px !important;
+    margin-bottom: 6px !important;
+}
+#atflower-power-actions button {
+    min-height: 64px !important;
+    font-size: 14.5px !important;
+    font-weight: 800 !important;
+    border-radius: 11px !important;
+    line-height: 1.3 !important;
+}
+#atflower-power-modal {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    background: rgba(2, 6, 23, 0.86) !important;
+    z-index: 10000 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 10px !important;
+}
+#atflower-power-card {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    width: 600px !important;
+    max-width: 95vw !important;
+    background: #0f172a !important;
+    color: #f8fafc !important;
+    border: 2px solid #f59e0b !important;
+    border-radius: 14px !important;
+    padding: 16px 20px !important;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.78) !important;
 }
 .atflower-settings-topbar {
     align-items: center !important;
@@ -1032,6 +1081,94 @@ def render_dispatch_history_html(rows: list[dict[str, Any]]) -> str:
         "</tr></thead>"
         f"<tbody>{''.join(body_rows)}</tbody>"
         "</table></div>"
+    )
+
+
+def render_kiosk_power_panel_html(
+    models_root: Path | None,
+    server_port: int = 7860,
+    is_rpi: bool | None = None,
+) -> str:
+    """Render Raspberry Pi 5 system & safe power status card for Main Tab 4."""
+    info = get_device_lan_telemetry(models_root=models_root, port=server_port)
+    rpi_flag = is_raspberry_pi_edge() if is_rpi is None else bool(is_rpi)
+    mode_badge = (
+        f"<span class='atflower-pill-ok'>{_status_dot('good')}Raspberry Pi 5 Edge</span>"
+        if rpi_flag
+        else "<span class='atflower-pill-tag'>PC / Colab (โหมดป้องกันปิดเครื่อง)</span>"
+    )
+    lan_url = html.escape(str(info["lan_url"]))
+    free_gb = float(info["disk_free_gb"])
+    total_gb = float(info["disk_total_gb"])
+    disk_color = "#f87171" if free_gb < 1.0 else ("#fbbf24" if free_gb < 2.0 else "#4ade80")
+    temp_c = info["cpu_temp_c"]
+    temp_str = f"{temp_c:.1f} °C" if temp_c is not None else "N/A"
+    throttle_str = html.escape(str(info["throttle"]))
+    return (
+        "<div class='atflower-table-card' style='padding:12px 14px;line-height:1.65;'>"
+        f"<div class='atflower-modal-title' style='font-size:15px;margin-bottom:6px;'>"
+        f"{_svg_icon('power', '#38bdf8', 16)}ควบคุมหน้าจอสัมผัส 7 นิ้ว & ปิดเครื่องอย่างปลอดภัย &nbsp;{mode_badge}</div>"
+        "<div class='atflower-modal-meta' style='margin-bottom:6px;'>"
+        f"<b>{_svg_icon('globe', '#38bdf8', 12)}LAN URL:</b> <code>{lan_url}</code> &nbsp;|&nbsp; "
+        f"<b>{_svg_icon('disk', '#93c5fd', 12)}MicroSD ว่าง:</b> "
+        f"<span style='color:{disk_color} !important;font-weight:800;'>{free_gb:.1f} GB</span> / {total_gb:.1f} GB &nbsp;|&nbsp; "
+        f"<b>{_svg_icon('temp', '#fbbf24', 12)}CPU:</b> {temp_str} &nbsp;|&nbsp; "
+        f"<b>PSU:</b> <code>{throttle_str}</code>"
+        "</div>"
+        "<div style='font-size:12px;color:#cbd5e1 !important;background:#1b2a44 !important;"
+        "border:1px solid #2b3f63 !important;border-radius:7px;padding:7px 10px;'>"
+        f"{_svg_icon('warn', '#fbbf24', 12)}<b>วิธีใช้งานอย่างปลอดภัย:</b> "
+        "หากต้องการสลับไปหน้า Desktop / Wi-Fi / Terminal ให้กด <b>ออกจากหน้าจอเต็ม</b> "
+        "(แตะไอคอน <b>ATFlower Kiosk</b> บนหน้า Desktop เพื่อกลับมาได้ตลอด) "
+        "และก่อนถอดปลั๊กไฟ USB-C ควรสั่ง <b>ปิดเครื่องปลอดภัย</b> รอจนไฟเขียวบนบอร์ด Pi 5 ดับสนิทเสมอ"
+        "</div></div>"
+    )
+
+
+def render_kiosk_power_modal_html(action: str, is_rpi: bool | None = None) -> str:
+    """Build centered touchscreen confirmation popup body for Exit Kiosk / Reboot / Shutdown."""
+    rpi_flag = is_raspberry_pi_edge() if is_rpi is None else bool(is_rpi)
+    non_rpi_note = ""
+    if not rpi_flag and action in ("reboot", "shutdown"):
+        non_rpi_note = (
+            f"<div class='atflower-modal-warn'>{_svg_icon('warn', '#fef08a', 14)}"
+            "ตรวจไม่พบบอร์ด Raspberry Pi (กำลังรันบน PC / Colab) — หากกดยืนยัน ระบบจะจำลองการป้องกันและไม่ปิดเครื่องนี้</div>"
+        )
+
+    if action == "exit_kiosk":
+        return (
+            "<div>"
+            f"<div class='atflower-modal-title' style='color:#38bdf8 !important;'>"
+            f"{_svg_icon('logout', '#38bdf8', 18)}ยืนยันการออกจากหน้าจอเต็ม (ไปหน้า Desktop)?</div>"
+            "<div class='atflower-modal-meta' style='font-size:13.5px;margin-bottom:10px;'>"
+            "ระบบจะปิดเฉพาะหน้าต่างเต็มจอ ATFlower เพื่อให้คุณใช้งาน <b>Desktop / Wi-Fi / Terminal</b> ของ Raspberry Pi 5 ได้<br/>"
+            "• บริการ AI และหน้าจัดการผ่านวงแลนยังทำงานต่อเบื้องหลังตามปกติ<br/>"
+            "• แตะไอคอน <b>ATFlower Kiosk</b> บนหน้า Desktop เพื่อเปิดเต็มจอกลับมาได้ทุกเมื่อ"
+            "</div></div>"
+        )
+
+    if action == "reboot":
+        return (
+            "<div>"
+            f"<div class='atflower-modal-title' style='color:#fbbf24 !important;'>"
+            f"{_svg_icon('refresh', '#fbbf24', 18)}ยืนยันการรีสตาร์ตเครื่อง Raspberry Pi 5?</div>"
+            f"{non_rpi_note}"
+            "<div class='atflower-modal-meta' style='font-size:13.5px;margin-bottom:10px;'>"
+            "ระบบจะรีบูตเครื่อง Raspberry Pi 5 อย่างปลอดภัย และเปิดเข้าหน้า <b>ATFlower 7-inch Kiosk</b> อัตโนมัติภายใน ~30 วินาที<br/>"
+            "• กรุณาอย่าถอดปลั๊กไฟ USB-C ระหว่างเครื่องกำลังรีสตาร์ต"
+            "</div></div>"
+        )
+
+    return (
+        "<div>"
+        f"<div class='atflower-modal-title' style='color:#f87171 !important;'>"
+        f"{_svg_icon('power', '#f87171', 18)}ยืนยันการปิดเครื่อง Raspberry Pi 5 อย่างปลอดภัย?</div>"
+        f"{non_rpi_note}"
+        f"<div class='atflower-modal-err'>{_svg_icon('warn', '#fecaca', 14)}"
+        "หลังกดยืนยัน กรุณารอประมาณ 10–15 วินาที จนไฟ LED สีเขียวบนบอร์ด Pi 5 ดับสนิทก่อนถอดปลั๊ก USB-C เพื่อป้องกัน MicroSD Card เสียหาย</div>"
+        "<div class='atflower-modal-meta' style='font-size:13px;margin-bottom:8px;'>"
+        "เมื่อต้องการเปิดใช้งานครั้งถัดไป สามารถเสียบปลั๊กไฟ USB-C เครื่องจะบูตเข้าหน้า ATFlower อัตโนมัติ"
+        "</div></div>"
     )
 
 
@@ -2000,6 +2137,54 @@ def build_gradio_app(
             )
             return gr.update(visible=False), bar, dl_upd, False, recent_html
 
+        def _kiosk_open_power_confirm(action: str) -> tuple[Any, str, Any, str, str]:
+            btn_labels = {
+                "exit_kiosk": "ยืนยันออกจากเต็มจอ",
+                "reboot": "ยืนยันรีสตาร์ตเครื่อง",
+                "shutdown": "ยืนยันปิดเครื่อง",
+            }
+            btn_variants = {
+                "exit_kiosk": "primary",
+                "reboot": "primary",
+                "shutdown": "stop",
+            }
+            modal_html = render_kiosk_power_modal_html(action)
+            return (
+                gr.update(visible=True),
+                modal_html,
+                gr.update(value=btn_labels.get(action, "ยืนยันดำเนินการ"), variant=btn_variants.get(action, "stop")),
+                action,
+                "<div class='atflower-api-bar'>รอยืนยันคำสั่งในหน้าต่าง Popup...</div>",
+            )
+
+        def _kiosk_cancel_power_confirm() -> tuple[Any, None, str]:
+            return (
+                gr.update(visible=False),
+                None,
+                "<div class='atflower-api-bar'>ยกเลิกคำสั่งแล้ว — ระบบทำงานต่อตามปกติ</div>",
+            )
+
+        def _kiosk_exec_power_action(action: str | None) -> tuple[Any, None, str]:
+            if action == "exit_kiosk":
+                res = exit_kiosk_browser(pid_file=get_default_kiosk_pid_file(resolved_log_dir))
+            elif action == "reboot":
+                res = reboot_device(delay_sec=1.5)
+            elif action == "shutdown":
+                res = shutdown_device(delay_sec=1.5)
+            else:
+                return (
+                    gr.update(visible=False),
+                    None,
+                    "<div class='atflower-api-bar'>ไม่พบคำสั่งที่รอยืนยัน</div>",
+                )
+            bar_cls = "atflower-api-bar atflower-api-bar-ok" if res.success else "atflower-api-bar atflower-api-bar-err"
+            ico = _svg_icon("check", "#4ade80", 13) if res.success else _svg_icon("warn", "#fca5a5", 13)
+            return (
+                gr.update(visible=False),
+                None,
+                f"<div class='{bar_cls}'>{ico}{html.escape(res.message)}</div>",
+            )
+
         init_bundles_html, init_bundle_names = _bundles_html_and_choices()
         init_dispatch_html, _ = _recent_dispatch_html_and_dl()
         init_csv_val = str(dispatch_csv_path) if dispatch_csv_path.is_file() else None
@@ -2010,6 +2195,7 @@ def build_gradio_app(
             latest_payload = gr.State(None)
             already_sent_state = gr.State(False)
             showing_result_state = gr.State(False)
+            pending_power_action_state = gr.State(None)
 
             # ---- TAB 1: Zero-Scroll 800x480 Flower Inspection ----
             with gr.Tab("ตรวจนับดอกไม้"):
@@ -2181,6 +2367,22 @@ def build_gradio_app(
                                     render_lan_telemetry_html(models_root_dir, server_port, len(model_choices))
                                 )
 
+            # ---- TAB 4: System Exit, Safe Reboot & Safe Shutdown (with Confirmation Popup) ----
+            with gr.Tab("ระบบ & ปิดเครื่อง"):
+                k_power_info_html = gr.HTML(
+                    render_kiosk_power_panel_html(models_root_dir, server_port)
+                )
+                with gr.Row(elem_id="atflower-power-actions"):
+                    k_exit_kiosk_btn = gr.Button("ออกจากหน้าจอเต็ม (ไป Desktop)", variant="secondary")
+                    k_reboot_btn = gr.Button("รีสตาร์ตเครื่อง (Reboot)", variant="secondary")
+                    k_shutdown_btn = gr.Button("ปิดเครื่องปลอดภัย (Shutdown)", variant="stop")
+                with gr.Row(elem_classes=["atflower-history-bar"]):
+                    with gr.Column(scale=6, min_width=0):
+                        k_power_status = gr.HTML(
+                            "<div class='atflower-api-bar'>ทุกปุ่มมีหน้าต่าง Popup ยืนยันก่อนดำเนินการ เพื่อป้องกันการแตะพลาด (มือลั่น)</div>"
+                        )
+                    k_power_refresh_btn = gr.Button("รีเฟรชสถานะ", size="sm", scale=1, min_width=110)
+
             # ---- Centered Touchscreen API Confirmation Popup Modal ----
             with gr.Column(visible=False, elem_id="atflower-confirm-modal") as k_confirm_modal:
                 with gr.Column(elem_id="atflower-confirm-card"):
@@ -2188,6 +2390,14 @@ def build_gradio_app(
                     with gr.Row(elem_id="atflower-confirm-btns"):
                         k_confirm_cancel_btn = gr.Button("ยกเลิก (กลับไปตรวจใหม่)", variant="secondary")
                         k_confirm_ok_btn = gr.Button("ยืนยันส่ง API เลย", variant="primary")
+
+            # ---- Centered Touchscreen Power / Exit Confirmation Popup Modal ----
+            with gr.Column(visible=False, elem_id="atflower-power-modal") as k_power_modal:
+                with gr.Column(elem_id="atflower-power-card"):
+                    k_power_modal_body = gr.HTML("")
+                    with gr.Row(elem_id="atflower-power-btns"):
+                        k_power_cancel_btn = gr.Button("ยกเลิก", variant="secondary")
+                        k_power_ok_btn = gr.Button("ยืนยันดำเนินการ", variant="stop")
 
             # ---- Event Wiring ----
             k_refresh_hist_btn.click(
@@ -2304,6 +2514,36 @@ def build_gradio_app(
                 fn=_test_api_handler,
                 inputs=[s_url, s_method, s_hname, s_hval, s_timeout, s_dev, s_zero, s_new_pin, k_admin_pin, api_state],
                 outputs=[api_state, s_msg],
+            )
+            k_power_refresh_btn.click(
+                fn=lambda: render_kiosk_power_panel_html(models_root_dir, server_port),
+                inputs=[],
+                outputs=[k_power_info_html],
+            )
+            k_exit_kiosk_btn.click(
+                fn=lambda: _kiosk_open_power_confirm("exit_kiosk"),
+                inputs=[],
+                outputs=[k_power_modal, k_power_modal_body, k_power_ok_btn, pending_power_action_state, k_power_status],
+            )
+            k_reboot_btn.click(
+                fn=lambda: _kiosk_open_power_confirm("reboot"),
+                inputs=[],
+                outputs=[k_power_modal, k_power_modal_body, k_power_ok_btn, pending_power_action_state, k_power_status],
+            )
+            k_shutdown_btn.click(
+                fn=lambda: _kiosk_open_power_confirm("shutdown"),
+                inputs=[],
+                outputs=[k_power_modal, k_power_modal_body, k_power_ok_btn, pending_power_action_state, k_power_status],
+            )
+            k_power_cancel_btn.click(
+                fn=_kiosk_cancel_power_confirm,
+                inputs=[],
+                outputs=[k_power_modal, pending_power_action_state, k_power_status],
+            )
+            k_power_ok_btn.click(
+                fn=_kiosk_exec_power_action,
+                inputs=[pending_power_action_state],
+                outputs=[k_power_modal, pending_power_action_state, k_power_status],
             )
         return demo
 

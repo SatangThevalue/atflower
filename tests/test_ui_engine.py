@@ -482,6 +482,7 @@ def test_zero_tofu_icons_and_semantic_confirm_modal(repo_root: Path) -> None:
         "src/atflower/ui/gradio_app.py",
         "src/atflower/ui/bundle_installer.py",
         "src/atflower/ui/hailo_runtime.py",
+        "src/atflower/ui/device_power.py",
     ):
         src = (repo_root / rel).read_text(encoding="utf-8")
         found = emoji_re.findall(src)
@@ -511,3 +512,55 @@ def test_zero_tofu_icons_and_semantic_confirm_modal(repo_root: Path) -> None:
     ):
         assert cls in modal_html, f"Expected semantic class/icon '{cls}' in confirm modal HTML"
     assert not emoji_re.findall(modal_html)
+
+
+def test_device_power_safety_guards_and_confirmation_modal(tmp_path: Path, monkeypatch) -> None:
+    import signal
+    from types import SimpleNamespace
+
+    from atflower.ui import device_power
+    from atflower.ui.gradio_app import render_kiosk_power_modal_html, render_kiosk_power_panel_html
+
+    # 1. Non-Pi host strictly blocks reboot & shutdown (safe on dev PC / Colab!)
+    monkeypatch.delenv("ATFLOWER_ALLOW_POWER_CONTROL", raising=False)
+    monkeypatch.setattr(device_power, "is_raspberry_pi_edge", lambda *a, **kw: False)
+    r_block = device_power.reboot_device(delay_sec=0)
+    s_block = device_power.shutdown_device(delay_sec=0)
+    assert r_block.success is False and "เฉพาะบน Raspberry Pi 5" in r_block.message
+    assert s_block.success is False and "เฉพาะบน Raspberry Pi 5" in s_block.message
+
+    # 2. On Raspberry Pi edge, reboot & shutdown execute systemctl cleanly
+    monkeypatch.setattr(device_power, "is_raspberry_pi_edge", lambda *a, **kw: True)
+    ran_cmds: list[list[str]] = []
+
+    def _fake_run(cmd, **kwargs):
+        ran_cmds.append(cmd)
+        return SimpleNamespace(returncode=0)
+
+    assert device_power.reboot_device(delay_sec=0, runner=_fake_run).success is True
+    assert ran_cmds[-1] == ["systemctl", "reboot"]
+    assert device_power.shutdown_device(delay_sec=0, runner=_fake_run).success is True
+    assert ran_cmds[-1] == ["systemctl", "poweroff"]
+
+    # 3. exit_kiosk_browser terminates ONLY the tracked kiosk PID and cleans up PID file
+    pid_file = tmp_path / "kiosk_browser.pid"
+    pid_file.write_text("424242\n", encoding="utf-8")
+    killed: list[tuple[int, int]] = []
+    res_exit = device_power.exit_kiosk_browser(
+        pid_file=pid_file,
+        kill_fn=lambda pid, sig: killed.append((pid, sig)),
+    )
+    assert res_exit.success is True
+    assert killed == [(424242, signal.SIGTERM)]
+    assert not pid_file.exists()
+
+    # 4. Panel & Confirmation Popup HTML render cleanly for all 3 actions with zero emojis
+    panel_html = render_kiosk_power_panel_html(tmp_path, server_port=7865, is_rpi=True)
+    assert "Raspberry Pi 5 Edge" in panel_html and ":7865" in panel_html
+    for act, expected_txt in (
+        ("exit_kiosk", "ออกจากหน้าจอเต็ม"),
+        ("reboot", "รีสตาร์ตเครื่อง"),
+        ("shutdown", "ปิดเครื่อง Raspberry Pi 5 อย่างปลอดภัย"),
+    ):
+        m_html = render_kiosk_power_modal_html(act, is_rpi=False)
+        assert expected_txt in m_html and "<svg" in m_html

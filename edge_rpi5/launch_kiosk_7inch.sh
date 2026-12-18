@@ -5,23 +5,28 @@
 # so every model version (YOLOv8, YOLO11, YOLO26 across .hef / NCNN / ONNX) appears in the UI!
 #
 # Usage:
-#   bash edge_rpi5/launch_kiosk_7inch.sh [MODELS_DIR] [PORT] [--local-only]
+#   bash edge_rpi5/launch_kiosk_7inch.sh [MODELS_DIR] [PORT] [--local-only] [--windowed]
 #
 # By default binds to 0.0.0.0:7860 so you can manage models (.zip upload/delete),
 # API settings, and device health from any computer/phone on the same LAN.
 # Pass --local-only to restrict binding to 127.0.0.1.
+# Pass --windowed to open Chromium in normal windowed mode (shows OS taskbar & X button).
 # =============================================================================
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEVICE_ROOT="${ATFLOWER_DEVICE_ROOT:-${HOME}/atflower_device}"
 BIND_HOST="${ATFLOWER_HOST:-0.0.0.0}"
+WINDOW_MODE="kiosk"
 
 POSITIONAL=()
 for arg in "$@"; do
     case "${arg}" in
         --local-only)
             BIND_HOST="127.0.0.1"
+            ;;
+        --windowed)
+            WINDOW_MODE="windowed"
             ;;
         *)
             POSITIONAL+=("${arg}")
@@ -85,18 +90,28 @@ done
 
 BROWSER="$(command -v chromium || command -v chromium-browser || true)"
 if [[ -n "${BROWSER}" ]]; then
-    EXTRA_FLAGS=()
+    KIOSK_PROFILE="${DEVICE_ROOT}/kiosk_profile"
+    PID_FILE="${LOGS_DIR}/kiosk_browser.pid"
+    mkdir -p "${KIOSK_PROFILE}"
+    EXTRA_FLAGS=(--user-data-dir="${KIOSK_PROFILE}")
     if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
         EXTRA_FLAGS+=(--ozone-platform=wayland --enable-features=UseOzonePlatform)
     fi
+    if [[ "${WINDOW_MODE}" == "windowed" ]]; then
+        EXTRA_FLAGS+=(--app="${URL}/?__theme=dark")
+    else
+        EXTRA_FLAGS+=(--kiosk "${URL}/?__theme=dark")
+    fi
     "${BROWSER}" \
-        "${EXTRA_FLAGS[@]}" \
-        --kiosk \
         --window-size=800,480 \
         --noerrdialogs \
         --disable-infobars \
         --disable-session-crashed-bubble \
-        "${URL}/?__theme=dark"
+        "${EXTRA_FLAGS[@]}" &
+    BROWSER_PID=$!
+    echo "${BROWSER_PID}" > "${PID_FILE}"
+    wait "${BROWSER_PID}" || true
+    rm -f "${PID_FILE}"
 else
     echo "[ATFlower Kiosk] Browser not found — open ${URL} manually. Press Ctrl+C to stop."
     wait "${UI_PID}"

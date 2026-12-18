@@ -45,6 +45,7 @@ SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}"
 KIOSK_HELPER="${DEVICE_ROOT}/open_kiosk_browser.sh"
 LABWC_AUTOSTART="${HOME}/.config/labwc/autostart"
 DESKTOP_AUTOSTART="${HOME}/.config/autostart/atflower-kiosk.desktop"
+DESKTOP_SHORTCUT="${HOME}/Desktop/ATFlower_Kiosk.desktop"
 RUN_USER="${USER:-$(id -un)}"
 
 if [[ "${ACTION}" == "uninstall" ]]; then
@@ -52,7 +53,7 @@ if [[ "${ACTION}" == "uninstall" ]]; then
     sudo systemctl disable --now "${SERVICE_NAME}" 2>/dev/null || true
     sudo rm -f "${SERVICE_PATH}"
     sudo systemctl daemon-reload
-    rm -f "${DESKTOP_AUTOSTART}" "${KIOSK_HELPER}"
+    rm -f "${DESKTOP_AUTOSTART}" "${DESKTOP_SHORTCUT}" "${KIOSK_HELPER}" "${LOGS_DIR}/kiosk_browser.pid"
     if [[ -f "${LABWC_AUTOSTART}" ]]; then
         grep -v "open_kiosk_browser.sh" "${LABWC_AUTOSTART}" > "${LABWC_AUTOSTART}.tmp" || true
         mv "${LABWC_AUTOSTART}.tmp" "${LABWC_AUTOSTART}"
@@ -113,11 +114,16 @@ if [[ -z "\${BROWSER}" ]]; then
     exit 1
 fi
 
-EXTRA_FLAGS=()
+KIOSK_PROFILE="${DEVICE_ROOT}/kiosk_profile"
+PID_FILE="${LOGS_DIR}/kiosk_browser.pid"
+mkdir -p "\${KIOSK_PROFILE}"
+
+EXTRA_FLAGS=(--user-data-dir="\${KIOSK_PROFILE}")
 if [[ -n "\${WAYLAND_DISPLAY:-}" ]]; then
     EXTRA_FLAGS+=(--ozone-platform=wayland --enable-features=UseOzonePlatform)
 fi
 
+echo "\$\$" > "\${PID_FILE}"
 exec "\${BROWSER}" \\
     "\${EXTRA_FLAGS[@]}" \\
     --kiosk \\
@@ -131,7 +137,7 @@ exec "\${BROWSER}" \\
 EOF
 chmod +x "${KIOSK_HELPER}"
 
-echo "[3/3] Registering Desktop Autostart (Wayland labwc + X11 .desktop fallback)..."
+echo "[3/3] Registering Desktop Autostart (Wayland labwc + X11 .desktop + Desktop Shortcut)..."
 if [[ ! -f "${LABWC_AUTOSTART}" ]] || ! grep -q "open_kiosk_browser.sh" "${LABWC_AUTOSTART}"; then
     echo "${KIOSK_HELPER} &" >> "${LABWC_AUTOSTART}"
 fi
@@ -145,6 +151,11 @@ Exec=${KIOSK_HELPER}
 Terminal=false
 X-GNOME-Autostart-enabled=true
 EOF
+
+if [[ -d "${HOME}/Desktop" ]]; then
+    cp "${DESKTOP_AUTOSTART}" "${DESKTOP_SHORTCUT}"
+    chmod +x "${DESKTOP_SHORTCUT}"
+fi
 
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 echo ""
