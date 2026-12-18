@@ -11,7 +11,7 @@ Modes:
       6. Settings (API URL, HTTP Method, Auth Header/Key, Timeout, Device ID, Save & Test API)
   - `kiosk_7inch` (Touch-first 800x480 layout for Official Raspberry Pi 7-inch DSI Touchscreen):
       Zero-scroll 3-Tab touch & LAN management interface:
-      [🌸 ตรวจนับดอกไม้] + [📊 รายละเอียด & ประวัติ] + [⚙️ โมเดล & ตั้งค่า (LAN + .zip + API)].
+      [ตรวจนับดอกไม้] + [รายละเอียด & ประวัติ] + [โมเดล & ตั้งค่า (LAN + .zip + API)].
 """
 
 from __future__ import annotations
@@ -94,6 +94,44 @@ _FORCE_DARK_HEAD = """
 })();
 </script>
 """
+
+KIOSK_DARK_HEAD = _FORCE_DARK_HEAD
+
+_SVG_PATHS: dict[str, str] = {
+    "bolt": "<polygon points='13 2 3 14 12 14 11 22 21 10 12 10 13 2'/>",
+    "flower": "<circle cx='12' cy='12' r='3'/><path d='M12 2a3 3 0 0 1 0 6 3 3 0 0 1 0-6Zm0 14a3 3 0 0 1 0 6 3 3 0 0 1 0-6ZM2 12a3 3 0 0 1 6 0 3 3 0 0 1-6 0Zm14 0a3 3 0 0 1 6 0 3 3 0 0 1-6 0Z'/>",
+    "check": "<polyline points='20 6 9 17 4 12'/>",
+    "x": "<line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/>",
+    "warn": "<path d='M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z'/><line x1='12' y1='9' x2='12' y2='13'/><line x1='12' y1='17' x2='12.01' y2='17'/>",
+    "send": "<line x1='22' y1='2' x2='11' y2='13'/><polygon points='22 2 15 22 11 13 2 9 22 2'/>",
+    "globe": "<circle cx='12' cy='12' r='10'/><line x1='2' y1='12' x2='22' y2='12'/><path d='M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z'/>",
+    "disk": "<ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M21 12c0 1.66-4 3-9 3s-9-1.34-9-3'/><path d='M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5'/>",
+    "temp": "<path d='M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z'/>",
+    "cpu": "<rect x='4' y='4' width='16' height='16' rx='2'/><rect x='9' y='9' width='6' height='6'/><line x1='9' y1='1' x2='9' y2='4'/><line x1='15' y1='1' x2='15' y2='4'/><line x1='9' y1='20' x2='9' y2='23'/><line x1='15' y1='20' x2='15' y2='23'/>",
+    "box": "<path d='M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z'/><polyline points='3.27 6.96 12 12.01 20.73 6.96'/><line x1='12' y1='22.08' x2='12' y2='12'/>",
+    "folder": "<path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'/>",
+}
+
+
+def _svg_icon(name: str, color: str = "currentColor", size: int = 13) -> str:
+    """Return a crisp self-contained inline SVG icon (100% immune to missing Pi OS emoji fonts)."""
+    inner = _SVG_PATHS.get(name, _SVG_PATHS["flower"])
+    return (
+        f"<svg class='atflower-ico' style='display:inline-block !important;vertical-align:-2px !important;' "
+        f"width='{size}' height='{size}' viewBox='0 0 24 24' "
+        f"fill='none' stroke='{color}' stroke-width='2.3' stroke-linecap='round' "
+        f"stroke-linejoin='round' aria-hidden='true'>{inner}</svg>"
+    )
+
+
+def _status_dot(kind: str) -> str:
+    """Return a crisp CSS status indicator dot (`good` / `warn` / `bad` / `muted`)."""
+    cls = {
+        "good": "atflower-dot-good",
+        "warn": "atflower-dot-warn",
+        "bad": "atflower-dot-bad",
+    }.get(kind, "atflower-dot-muted")
+    return f"<span class='atflower-dot {cls}'></span>"
 
 _KIOSK_800X480_STYLE = """
 <style>
@@ -249,6 +287,8 @@ footer, .built-with { display: none !important; }
     gap: 6px;
 }
 .atflower-cls-name {
+    flex: 1 1 auto;
+    min-width: 0;
     font-weight: 700;
     color: #ffffff !important;
     overflow: hidden;
@@ -256,10 +296,30 @@ footer, .built-with { display: none !important; }
     white-space: nowrap;
 }
 .atflower-cls-nums {
+    flex: 0 0 auto;
     white-space: nowrap;
     font-weight: 800;
-    font-size: 13.5px;
+    font-size: 13px;
 }
+.atflower-ico {
+    display: inline-block !important;
+    vertical-align: -2px !important;
+    margin-right: 4px !important;
+    flex-shrink: 0;
+}
+.atflower-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 5px;
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+.atflower-dot-good  { background: #4ade80 !important; box-shadow: 0 0 6px rgba(74, 222, 128, 0.75); }
+.atflower-dot-warn  { background: #fbbf24 !important; box-shadow: 0 0 6px rgba(251, 191, 36, 0.75); }
+.atflower-dot-bad   { background: #f87171 !important; box-shadow: 0 0 6px rgba(248, 113, 113, 0.75); }
+.atflower-dot-muted { background: #94a3b8 !important; }
 .atflower-cls-empty, .atflower-cls-empty * {
     color: #cbd5e1 !important;
     font-size: 13px;
@@ -333,11 +393,115 @@ footer, .built-with { display: none !important; }
     border: 2px solid #38bdf8 !important;
     border-radius: 14px !important;
     padding: 14px 18px !important;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7) !important;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75) !important;
     overflow-y: auto !important;
+    scrollbar-width: thin;
+    scrollbar-color: #475569 #0f172a;
 }
-#atflower-confirm-card div, #atflower-confirm-card span, #atflower-confirm-card b, #atflower-confirm-card code {
-    color: #f8fafc !important;
+.atflower-modal-title {
+    font-size: 17px;
+    font-weight: 900;
+    margin-bottom: 8px;
+    color: #38bdf8 !important;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.atflower-modal-warn {
+    background: #451a03 !important;
+    border: 1px solid #f59e0b !important;
+    color: #fef08a !important;
+    border-radius: 8px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 700;
+}
+.atflower-modal-warn * { color: #fef08a !important; }
+.atflower-modal-err {
+    background: #7f1d1d !important;
+    border: 1px solid #f87171 !important;
+    color: #fecaca !important;
+    border-radius: 8px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 700;
+}
+.atflower-modal-err * { color: #fecaca !important; }
+.atflower-modal-meta {
+    font-size: 12.5px;
+    color: #cbd5e1 !important;
+    margin-bottom: 8px;
+    line-height: 1.55;
+}
+.atflower-modal-meta b, .atflower-modal-meta strong { color: #f8fafc !important; font-weight: 700; }
+.atflower-modal-meta code {
+    background: #1e293b !important;
+    color: #93c5fd !important;
+    border: 1px solid #334155 !important;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-size: 12px;
+}
+.atflower-modal-list {
+    max-height: 148px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: #475569 #0f172a;
+}
+.atflower-modal-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 9px;
+    background: #1b2a44 !important;
+    border: 1px solid #2b3f63 !important;
+    border-radius: 6px;
+    margin-bottom: 4px;
+    font-size: 13.5px;
+    gap: 8px;
+}
+.atflower-modal-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: #ffffff !important;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.atflower-modal-val {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-weight: 800;
+}
+.atflower-cls-card, .atflower-table-card, .atflower-modal-list, #atflower-confirm-card {
+    scrollbar-width: thin;
+    scrollbar-color: #475569 #0f172a;
+}
+.atflower-cls-card::-webkit-scrollbar,
+.atflower-table-card::-webkit-scrollbar,
+.atflower-modal-list::-webkit-scrollbar,
+#atflower-confirm-card::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+.atflower-cls-card::-webkit-scrollbar-track,
+.atflower-table-card::-webkit-scrollbar-track,
+.atflower-modal-list::-webkit-scrollbar-track,
+#atflower-confirm-card::-webkit-scrollbar-track {
+    background: #0f172a;
+    border-radius: 4px;
+}
+.atflower-cls-card::-webkit-scrollbar-thumb,
+.atflower-table-card::-webkit-scrollbar-thumb,
+.atflower-modal-list::-webkit-scrollbar-thumb,
+#atflower-confirm-card::-webkit-scrollbar-thumb {
+    background: #475569;
+    border-radius: 4px;
 }
 #atflower-confirm-btns button {
     min-height: 48px !important;
@@ -540,16 +704,16 @@ def render_kiosk_status_strip(
 ) -> str:
     model_txt = html.escape(_short_model_badge(model_label))
     if focus is not None:
-        icon = {"SHARP": "🟢", "SOFT": "🟡", "BLURRY": "🔴"}.get(focus.status, "⚪")
+        dot_kind = {"SHARP": "good", "SOFT": "warn", "BLURRY": "bad"}.get(focus.status, "muted")
         th_lbl = {"SHARP": "คมชัด", "SOFT": "นุ่ม", "BLURRY": "เบลอ"}.get(focus.status, focus.status)
-        right = f"{icon} โฟกัส{th_lbl} ({focus.score:.0f})"
+        right = f"{_status_dot(dot_kind)}โฟกัส{th_lbl} ({focus.score:.0f})"
         if latency_ms is not None:
             right += f" • {latency_ms:.0f}ms"
     else:
-        right = "🟢 พร้อมถ่ายภาพ/นับดอกไม้"
+        right = f"{_status_dot('good')}พร้อมถ่ายภาพ/นับดอกไม้"
     return (
         f"<div class='atflower-status-strip'>"
-        f"<span>⚡ {model_txt}</span>"
+        f"<span>{_svg_icon('bolt', '#fbbf24', 13)}{model_txt}</span>"
         f"<span>{right}</span>"
         f"</div>"
     )
@@ -564,15 +728,15 @@ def render_kiosk_kpi_cards(res: InferenceOutput | None) -> str:
     return (
         "<div class='atflower-kpi-grid'>"
         f"<div class='atflower-kpi-card atflower-kpi-total'>"
-        f"<div class='atflower-kpi-label'>🌸 รวมทั้งหมด</div>"
+        f"<div class='atflower-kpi-label'>{_svg_icon('flower', '#93c5fd', 12)}รวมทั้งหมด</div>"
         f"<div class='atflower-kpi-val'>{total}</div>"
         f"<div class='atflower-kpi-sub'>ดอก</div></div>"
         f"<div class='atflower-kpi-card atflower-kpi-good'>"
-        f"<div class='atflower-kpi-label'>✅ ดอกดี</div>"
+        f"<div class='atflower-kpi-label'>{_svg_icon('check', '#4ade80', 12)}ดอกดี</div>"
         f"<div class='atflower-kpi-val'>{good}</div>"
         f"<div class='atflower-kpi-sub'>{gpct:.1f}%</div></div>"
         f"<div class='atflower-kpi-card atflower-kpi-bad'>"
-        f"<div class='atflower-kpi-label'>❌ ดอกเสีย</div>"
+        f"<div class='atflower-kpi-label'>{_svg_icon('x', '#fca5a5', 12)}ดอกเสีย</div>"
         f"<div class='atflower-kpi-val'>{bad}</div>"
         f"<div class='atflower-kpi-sub'>{bpct:.1f}%</div></div>"
         "</div>"
@@ -585,7 +749,7 @@ def render_kiosk_class_list_html(res: InferenceOutput | None, registry: Any) -> 
         return (
             "<div class='atflower-cls-card'>"
             "<div class='atflower-cls-title'><span>รายการคลาสที่พบ (ID 1..10)</span><span>จำนวน / %</span></div>"
-            "<div class='atflower-cls-empty'>1. ถ่ายหรืออัปโหลดภาพดอกไม้ฝั่งซ้าย<br/>2. แตะปุ่ม <b>🔍 1. นับดอกไม้</b> เพื่อตรวจนับ</div>"
+            "<div class='atflower-cls-empty'>1. ถ่ายหรืออัปโหลดภาพดอกไม้ฝั่งซ้าย<br/>2. แตะปุ่ม <b>1. นับดอกไม้</b> เพื่อตรวจนับ</div>"
             "</div>"
         )
 
@@ -597,11 +761,11 @@ def render_kiosk_class_list_html(res: InferenceOutput | None, registry: Any) -> 
             continue
         pct = float(res.per_class_percentages.get(cname, 0.0))
         is_good = registry.is_good_class(cid)
-        dot = "🟢" if is_good else "🔴"
+        dot = _status_dot("good" if is_good else "bad")
         cls_color = "atflower-good" if is_good else "atflower-bad"
         rows_html.append(
             f"<div class='atflower-cls-row'>"
-            f"<span class='atflower-cls-name'>{dot} {html.escape(cname)}</span>"
+            f"<span class='atflower-cls-name'>{dot}{html.escape(cname)}</span>"
             f"<span class='atflower-cls-nums {cls_color}'>{cnt} ดอก ({pct:.1f}%)</span>"
             f"</div>"
         )
@@ -635,49 +799,48 @@ def render_kiosk_confirm_modal_html(
     warn_html = ""
     if already_sent:
         warn_html = (
-            "<div style='background:#422006;border:1px solid #f59e0b;color:#fde68a;"
-            "border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13px;font-weight:700;'>"
-            "⚠️ ถาดนี้เคยกดส่งไปที่ API สำเร็จแล้ว! ยืนยันว่าต้องการส่งซ้ำหรือไม่?</div>"
+            f"<div class='atflower-modal-warn'>{_svg_icon('warn', '#fef08a', 14)}"
+            "ถาดนี้เคยกดส่งไปที่ API สำเร็จแล้ว! ยืนยันว่าต้องการส่งซ้ำหรือไม่?</div>"
         )
     if not settings.api_url.strip():
         warn_html += (
-            "<div style='background:#450a0a;border:1px solid #ef4444;color:#fecaca;"
-            "border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13px;font-weight:700;'>"
-            "❌ ยังไม่ได้ตั้งค่า API URL — กรุณาไปตั้งค่าในแท็บ ⚙️ โมเดล & ตั้งค่า ก่อนส่ง</div>"
+            f"<div class='atflower-modal-err'>{_svg_icon('x', '#fecaca', 14)}"
+            "ยังไม่ได้ตั้งค่า API URL — กรุณาไปตั้งค่าในแท็บ โมเดล & ตั้งค่า ก่อนส่ง</div>"
         )
 
     cls_items = [c for c in (payload.get("classes") or []) if int(c.get("count", 0)) > 0]
     cls_lines = "".join(
-        f"<div style='display:flex;justify-content:space-between;padding:4px 8px;"
-        f"background:#162035;border-radius:6px;margin-bottom:4px;font-size:14px;'>"
-        f"<span>{'🟢' if c.get('quality') == 'good' else '🔴'} {html.escape(str(c.get('class_name')))}</span>"
-        f"<b class=\"{'atflower-good' if c.get('quality') == 'good' else 'atflower-bad'}\">"
+        f"<div class='atflower-modal-row'>"
+        f"<span class='atflower-modal-name'>{_status_dot('good' if c.get('quality') == 'good' else 'bad')}"
+        f"{html.escape(str(c.get('class_name')))}</span>"
+        f"<b class='atflower-modal-val {'atflower-good' if c.get('quality') == 'good' else 'atflower-bad'}'>"
         f"{int(c.get('count', 0))} ดอก ({float(c.get('percentage', 0.0)):.1f}%)</b></div>"
         for c in cls_items
-    ) or "<div style='color:#94a3b8;font-size:13px;padding:6px;'>ไม่พบคลาสดอกไม้ (0 ดอก)</div>"
+    ) or "<div class='atflower-cls-empty' style='padding:12px;'>ไม่พบคลาสดอกไม้ (0 ดอก)</div>"
 
     url_disp = html.escape(settings.api_url.strip() or "(ยังไม่ได้ตั้งค่า API URL)")
     dev_disp = html.escape(settings.device_id)
     mdl_disp = html.escape(_short_model_badge(str(payload.get("model_label", ""))))
     return (
-        "<div style='color:#f8fafc;'>"
-        "<div style='font-size:18px;font-weight:900;margin-bottom:8px;color:#38bdf8;'>"
-        "📤 ยืนยันการส่งข้อมูลรับซื้อไปที่ API</div>"
+        "<div>"
+        f"<div class='atflower-modal-title'>{_svg_icon('send', '#38bdf8', 16)}"
+        "ยืนยันการส่งข้อมูลรับซื้อไปที่ API</div>"
         f"{warn_html}"
-        "<div style='font-size:12px;color:#cbd5e1;margin-bottom:8px;line-height:1.45;'>"
+        "<div class='atflower-modal-meta'>"
         f"<b>ปลายทาง ({html.escape(settings.http_method)}):</b> <code>{url_disp}</code><br/>"
         f"<b>เครื่อง:</b> {dev_disp} &nbsp;|&nbsp; <b>โมเดล:</b> {mdl_disp}</div>"
         "<div class='atflower-kpi-grid' style='margin-bottom:8px;'>"
-        f"<div class='atflower-kpi-card atflower-kpi-total'><div class='atflower-kpi-label'>🌸 รวม</div>"
+        f"<div class='atflower-kpi-card atflower-kpi-total'><div class='atflower-kpi-label'>{_svg_icon('flower', '#93c5fd', 12)}รวม</div>"
         f"<div class='atflower-kpi-val'>{total}</div></div>"
-        f"<div class='atflower-kpi-card atflower-kpi-good'><div class='atflower-kpi-label'>✅ ดี</div>"
+        f"<div class='atflower-kpi-card atflower-kpi-good'><div class='atflower-kpi-label'>{_svg_icon('check', '#4ade80', 12)}ดี</div>"
         f"<div class='atflower-kpi-val'>{good} <span style='font-size:13px;'>({gpct:.1f}%)</span></div></div>"
-        f"<div class='atflower-kpi-card atflower-kpi-bad'><div class='atflower-kpi-label'>❌ เสีย</div>"
+        f"<div class='atflower-kpi-card atflower-kpi-bad'><div class='atflower-kpi-label'>{_svg_icon('x', '#fca5a5', 12)}เสีย</div>"
         f"<div class='atflower-kpi-val'>{bad} <span style='font-size:13px;'>({bpct:.1f}%)</span></div></div>"
         "</div>"
-        f"<div style='max-height:115px;overflow-y:auto;'>{cls_lines}</div>"
+        f"<div class='atflower-modal-list'>{cls_lines}</div>"
         "</div>"
     )
+
 
 def render_lan_telemetry_html(
     models_root: Path | None,
@@ -694,23 +857,28 @@ def render_lan_telemetry_html(
     temp_c = info["cpu_temp_c"]
     temp_str = f"{temp_c:.1f} °C" if temp_c is not None else "N/A"
     throttle_str = html.escape(str(info["throttle"]))
-    hailo_str = "🟢 Hailo-10H NPU (/dev/hailo0)" if info["has_hailo"] else "💻 CPU / NCNN Mode"
+    hailo_str = (
+        f"{_status_dot('good')}Hailo-10H NPU (/dev/hailo0)"
+        if info["has_hailo"]
+        else f"{_svg_icon('cpu', '#93c5fd', 12)}CPU / NCNN Mode"
+    )
     models_dir_str = html.escape(str(info["models_root"]))
     return (
-        "<div style='background:#0f172a;border:1px solid #1e3a5f;border-radius:10px;"
-        "padding:10px 14px;color:#e2e8f0;font-size:13px;line-height:1.55;'>"
-        "<div style='font-size:14.5px;font-weight:800;color:#38bdf8;margin-bottom:4px;'>"
-        "🌐 จัดการเครื่องผ่านวงแลน (LAN Management Console)</div>"
-        f"<div><b>เปิดจากคอม/มือถือในวงแลน:</b> <code style='color:#93c5fd;'>{lan_url}</code> "
-        f"&nbsp;หรือ&nbsp; <code style='color:#93c5fd;'>{mdns_url}</code></div>"
-        f"<div><b>💾 พื้นที่ MicroSD:</b> <span style='color:{disk_color};font-weight:800;'>"
-        f"{free_gb:.1f} GB ว่าง</span> / {total_gb:.1f} GB &nbsp;|&nbsp; "
-        f"<b>🌡️ CPU:</b> {temp_str} &nbsp;|&nbsp; <b>⚡ PSU:</b> <code>{throttle_str}</code></div>"
-        f"<div><b>🧠 AI Runtime:</b> {hailo_str} &nbsp;|&nbsp; "
-        f"<b>📦 โมเดลพร้อมรัน:</b> {model_count} โมเดล</div>"
-        f"<div style='font-size:11.5px;color:#94a3b8;margin-top:2px;'>"
-        f"📁 โฟลเดอร์เก็บแพ็กเกจโมเดล: <code>{models_dir_str}</code></div>"
-        "</div>"
+        "<div class='atflower-table-card' style='padding:10px 14px;font-size:13px;line-height:1.6;'>"
+        f"<div class='atflower-modal-title' style='font-size:14.5px;margin-bottom:4px;'>"
+        f"{_svg_icon('globe', '#38bdf8', 15)}จัดการเครื่องผ่านวงแลน (LAN Management Console)</div>"
+        f"<div class='atflower-modal-meta' style='margin-bottom:4px;'>"
+        f"<b>เปิดจากคอม/มือถือในวงแลน:</b> <code>{lan_url}</code> "
+        f"&nbsp;หรือ&nbsp; <code>{mdns_url}</code><br/>"
+        f"<b>{_svg_icon('disk', '#93c5fd', 12)}พื้นที่ MicroSD:</b> "
+        f"<span style='color:{disk_color} !important;font-weight:800;'>{free_gb:.1f} GB ว่าง</span> / {total_gb:.1f} GB"
+        f" &nbsp;|&nbsp; <b>{_svg_icon('temp', '#fbbf24', 12)}CPU:</b> {temp_str}"
+        f" &nbsp;|&nbsp; <b>{_svg_icon('bolt', '#fbbf24', 12)}PSU:</b> <code>{throttle_str}</code><br/>"
+        f"<b>AI Runtime:</b> {hailo_str} &nbsp;|&nbsp; "
+        f"<b>{_svg_icon('box', '#93c5fd', 12)}โมเดลพร้อมรัน:</b> {model_count} โมเดล<br/>"
+        f"<span style='font-size:11.5px;color:#94a3b8 !important;'>"
+        f"{_svg_icon('folder', '#94a3b8', 12)}โฟลเดอร์เก็บแพ็กเกจโมเดล: <code>{models_dir_str}</code></span>"
+        "</div></div>"
     )
 
 
@@ -725,13 +893,17 @@ def render_lan_mini_strip_html(
     free_gb = float(info["disk_free_gb"])
     disk_color = "#f87171" if free_gb < 1.0 else ("#fbbf24" if free_gb < 2.0 else "#4ade80")
     temp_c = info["cpu_temp_c"]
-    temp_part = f" • 🌡️ {temp_c:.0f}°C" if temp_c is not None else ""
-    npu_part = " • 🟢 Hailo-10H" if info["has_hailo"] else " • 💻 NCNN"
+    temp_part = f" • {_svg_icon('temp', '#fbbf24', 12)}{temp_c:.0f}°C" if temp_c is not None else ""
+    npu_part = (
+        f" • {_status_dot('good')}Hailo-10H"
+        if info["has_hailo"]
+        else f" • {_svg_icon('cpu', '#93c5fd', 12)}NCNN"
+    )
     return (
         "<div class='atflower-mini-strip'>"
-        f"🌐 <code style='color:#93c5fd;'>{lan_ip}:{server_port}</code>"
-        f" • 💾 <span style='color:{disk_color};font-weight:800;'>{free_gb:.1f}GB</span>"
-        f"{temp_part}{npu_part} • 📦 {model_count} โมเดล"
+        f"{_svg_icon('globe', '#38bdf8', 12)}<code>{lan_ip}:{server_port}</code>"
+        f" • {_svg_icon('disk', '#94a3b8', 12)}<span style='color:{disk_color} !important;font-weight:800;'>{free_gb:.1f}GB</span>"
+        f"{temp_part}{npu_part} • {_svg_icon('box', '#cbd5e1', 12)}{model_count} โมเดล"
         "</div>"
     )
 
@@ -760,8 +932,8 @@ def render_installed_bundles_html(models_root: Path | None) -> str:
             badges.append(f"<span class='atflower-pill-tag'>PT ×{b.pt_count}</span>")
         rows_html.append(
             "<tr>"
-            f"<td style='width:34%;font-weight:800;color:#f8fafc;'>📦 {html.escape(b.bundle_name)}</td>"
-            f"<td style='width:20%;color:#cbd5e1;'>{b.size_mb:.1f} MB</td>"
+            f"<td style='width:34%;font-weight:800;'>{_svg_icon('box', '#93c5fd', 12)}{html.escape(b.bundle_name)}</td>"
+            f"<td style='width:20%;'>{b.size_mb:.1f} MB</td>"
             f"<td style='width:46%;'>{''.join(badges) or '-'}</td>"
             "</tr>"
         )
@@ -786,8 +958,8 @@ def render_species_breakdown_html(payload: dict[str, Any] | None) -> str:
         return (
             "<div class='atflower-table-card' style='min-height:280px;'>"
             "<div class='atflower-cls-empty' style='padding:92px 12px;'>"
-            "🌿 ยังไม่มีผลตรวจนับในรอบนี้<br/>"
-            "กลับไปที่แท็บ <b>🌸 ตรวจนับดอกไม้</b> เพื่อถ่าย/อัปโหลดภาพแล้วกด <b>🔍 1. นับดอกไม้</b>"
+            "ยังไม่มีผลตรวจนับในรอบนี้<br/>"
+            "กลับไปที่แท็บ <b>ตรวจนับดอกไม้</b> เพื่อถ่าย/อัปโหลดภาพแล้วกด <b>1. นับดอกไม้</b>"
             "</div></div>"
         )
 
@@ -800,10 +972,9 @@ def render_species_breakdown_html(payload: dict[str, Any] | None) -> str:
         gpct = float(sp.get("good_pct", 0.0))
         bpct = float(sp.get("bad_pct", 0.0))
         cards.append(
-            "<div style='background:#162035;border:1px solid #243452;border-radius:8px;"
-            "padding:8px 11px;margin-bottom:7px;'>"
+            "<div class='atflower-modal-row' style='display:block;padding:8px 11px;margin-bottom:7px;'>"
             "<div style='display:flex;justify-content:space-between;align-items:center;font-size:13.5px;'>"
-            f"<span style='font-weight:800;color:#f8fafc;'>🌸 {name}</span>"
+            f"<span style='font-weight:800;'>{_svg_icon('flower', '#93c5fd', 13)}{name}</span>"
             f"<span><span class='atflower-good'>ดี {good} ({gpct:.1f}%)</span>"
             f" &nbsp;|&nbsp; <span class='atflower-bad'>เสีย {bad} ({bpct:.1f}%)</span>"
             f" &nbsp;|&nbsp; <b>รวม {total} ดอก</b></span>"
@@ -825,8 +996,8 @@ def render_dispatch_history_html(rows: list[dict[str, Any]]) -> str:
         return (
             "<div class='atflower-table-card' style='min-height:240px;'>"
             "<div class='atflower-cls-empty' style='padding:78px 12px;'>"
-            "🧾 ยังไม่มีประวัติการส่ง API<br/>"
-            "เมื่อกดส่งผลนับจากแท็บ <b>🌸 ตรวจนับดอกไม้</b> ประวัติล่าสุด 25 รายการจะแสดงที่นี่อัตโนมัติ"
+            "ยังไม่มีประวัติการส่ง API<br/>"
+            "เมื่อกดส่งผลนับจากแท็บ <b>ตรวจนับดอกไม้</b> ประวัติล่าสุด 25 รายการจะแสดงที่นี่อัตโนมัติ"
             "</div></div>"
         )
 
@@ -837,17 +1008,17 @@ def render_dispatch_history_html(rows: list[dict[str, Any]]) -> str:
         status_raw = str(r.get("status", ""))
         is_ok = status_raw.upper().startswith("SENT")
         pill_cls = "atflower-pill-ok" if is_ok else "atflower-pill-err"
-        pill_icon = "✅" if is_ok else "❌"
+        pill_ico = _svg_icon("check", "#4ade80", 11) if is_ok else _svg_icon("x", "#fca5a5", 11)
         tot = html.escape(str(r.get("total_count", "0")))
         good = html.escape(str(r.get("good_count", "0")))
         bad = html.escape(str(r.get("bad_count", "0")))
         mkey = html.escape(str(r.get("model_key", "-")))
         body_rows.append(
             "<tr>"
-            f"<td style='width:22%;color:#cbd5e1;'>{html.escape(ts_short)}</td>"
-            f"<td style='width:28%;'><span class='{pill_cls}'>{pill_icon} {html.escape(status_raw[:22])}</span></td>"
+            f"<td style='width:22%;'>{html.escape(ts_short)}</td>"
+            f"<td style='width:28%;'><span class='{pill_cls}'>{pill_ico}{html.escape(status_raw[:22])}</span></td>"
             f"<td style='width:34%;'>รวม <b>{tot}</b> • <span class='atflower-good'>ดี {good}</span> / <span class='atflower-bad'>เสีย {bad}</span></td>"
-            f"<td style='width:16%;color:#93c5fd;font-weight:700;'>{mkey}</td>"
+            f"<td style='width:16%;font-weight:700;'>{mkey}</td>"
             "</tr>"
         )
     return (
@@ -895,6 +1066,16 @@ _FULL_INSPECTOR_STYLE = """
 .atflower-pill-ok { display: inline-block; background: #14532d !important; color: #4ade80 !important; border: 1px solid #22c55e !important; border-radius: 999px; padding: 1px 8px; font-size: 11.5px; font-weight: 800; }
 .atflower-pill-err { display: inline-block; background: #7f1d1d !important; color: #fca5a5 !important; border: 1px solid #ef4444 !important; border-radius: 999px; padding: 1px 8px; font-size: 11.5px; font-weight: 800; }
 .atflower-pill-tag { display: inline-block; background: #1e3a8a !important; color: #bfdbfe !important; border: 1px solid #60a5fa !important; border-radius: 6px; padding: 1px 7px; font-size: 11.5px; font-weight: 700; margin-right: 4px; }
+.atflower-ico { display: inline-block !important; vertical-align: -2px !important; margin-right: 4px !important; flex-shrink: 0; }
+.atflower-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; flex-shrink: 0; }
+.atflower-dot-good { background: #4ade80 !important; box-shadow: 0 0 6px rgba(74, 222, 128, 0.75); }
+.atflower-dot-warn { background: #fbbf24 !important; box-shadow: 0 0 6px rgba(251, 191, 36, 0.75); }
+.atflower-dot-bad  { background: #f87171 !important; box-shadow: 0 0 6px rgba(248, 113, 113, 0.75); }
+.atflower-dot-muted { background: #94a3b8 !important; }
+.atflower-modal-title { font-weight: 800; color: #38bdf8 !important; display: flex; align-items: center; gap: 6px; }
+.atflower-modal-meta { color: #cbd5e1 !important; line-height: 1.55; }
+.atflower-modal-meta b, .atflower-modal-meta strong { color: #f8fafc !important; }
+.atflower-modal-meta code { background: #1e293b !important; color: #93c5fd !important; border: 1px solid #334155 !important; padding: 1px 6px; border-radius: 5px; }
 </style>
 """
 
@@ -980,8 +1161,8 @@ def build_gradio_app(
     def _format_kpi_html(res: InferenceOutput, tag: str, focus: FocusMetrics | None) -> str:
         focus_badge = ""
         if focus is not None:
-            f_icon = {"SHARP": "🟢", "SOFT": "🟡", "BLURRY": "🔴"}.get(focus.status, "⚪")
-            focus_badge = f"<br/>{f_icon} <b>Focus (ZW LRCP FHD):</b> {focus.status} ({focus.score:.0f}) — {focus.advice}"
+            dot_kind = {"SHARP": "good", "SOFT": "warn", "BLURRY": "bad"}.get(focus.status, "muted")
+            focus_badge = f"<br/>{_status_dot(dot_kind)}<b>Focus (ZW LRCP FHD):</b> {focus.status} ({focus.score:.0f}) — {focus.advice}"
         return (
             f"<div class='atflower-kpi'>"
             f"<div class='big'>Total: {res.total_count} ดอก &nbsp;|&nbsp; "
@@ -1012,7 +1193,7 @@ def build_gradio_app(
             return True, ""
         return (
             False,
-            "🔒 **รหัส Admin PIN ไม่ถูกต้อง!** (ค่าเริ่มต้นคือ `0000` — กรุณากรอก Admin PIN ด้านบนก่อนดำเนินการ)",
+            "[ล็อก PIN] **รหัส Admin PIN ไม่ถูกต้อง!** (ค่าเริ่มต้นคือ `0000` — กรุณากรอก Admin PIN ด้านบนก่อนดำเนินการ)",
         )
 
     def _runtime_line_html(badge_text: str, count: int) -> str:
@@ -1075,7 +1256,7 @@ def build_gradio_app(
                 gr.update(choices=bnames, value=bnames[0] if bnames else None),
                 mini_html,
                 tel_html,
-                "⚠️ กรุณาเลือกไฟล์แพ็กเกจ `.zip` ก่อนกดติดตั้ง",
+                "[แจ้งเตือน] กรุณาเลือกไฟล์แพ็กเกจ `.zip` ก่อนกดติดตั้ง",
             )
 
         engine.clear_model_caches()
@@ -1152,7 +1333,7 @@ def build_gradio_app(
                 False,
                 mini_html,
                 tel_html,
-                "⚠️ กรุณาเลือกแพ็กเกจโมเดลเก่าที่ต้องการลบ",
+                "[แจ้งเตือน] กรุณาเลือกแพ็กเกจโมเดลเก่าที่ต้องการลบ",
             )
 
         if not confirm_delete:
@@ -1166,7 +1347,7 @@ def build_gradio_app(
                 False,
                 mini_html,
                 tel_html,
-                "⚠️ กรุณาติ๊กช่อง **ยืนยันการลบแพ็กเกจที่เลือกอย่างถาวร** ก่อนกดปุ่มลบ",
+                "[แจ้งเตือน] กรุณาติ๊กช่อง **ยืนยันการลบแพ็กเกจที่เลือกอย่างถาวร** ก่อนกดปุ่มลบ",
             )
 
         engine.clear_model_caches()
@@ -1222,7 +1403,7 @@ def build_gradio_app(
         masked_auth = "***set***" if cfg.auth_header_value else "(none)"
         pin_status = "เปิดใช้งาน (ล็อก Settings)" if cfg.admin_pin else "ปิดล็อก PIN"
         msg = (
-            f"✅ บันทึกการตั้งค่าเรียบร้อย -> `{resolved_settings_path}`\n"
+            f"[สำเร็จ] บันทึกการตั้งค่าเรียบร้อย -> `{resolved_settings_path}`\n"
             f"- **API URL:** `{cfg.api_url or '(ยังไม่ได้กรอก)'}` ({cfg.http_method})\n"
             f"- **Auth Header:** `{cfg.auth_header_name}` = `{masked_auth}` | **Device ID:** `{cfg.device_id}` | **Admin PIN:** `{pin_status}`"
         )
@@ -1268,12 +1449,12 @@ def build_gradio_app(
         res = send_inspection_to_api(sample_payload, cfg)
         if res.success:
             msg = (
-                f"✅ **เชื่อมต่อ API สำเร็จ!** (`{res.http_method} {res.api_url}` -> **HTTP {res.status_code}**, {res.elapsed_ms} ms)\n"
+                f"[สำเร็จ] **เชื่อมต่อ API สำเร็จ!** (`{res.http_method} {res.api_url}` -> **HTTP {res.status_code}**, {res.elapsed_ms} ms)\n"
                 f"```text\n{res.response_preview or '(empty response body)'}\n```"
             )
         else:
             msg = (
-                f"❌ **ส่งทดสอบไม่สำเร็จ:** `{res.error}` ({res.elapsed_ms} ms)\n"
+                f"[ผิดพลาด] **ส่งทดสอบไม่สำเร็จ:** `{res.error}` ({res.elapsed_ms} ms)\n"
                 f"```text\n{res.response_preview}\n```"
             )
         return cfg_dict, msg
@@ -1340,7 +1521,7 @@ def build_gradio_app(
         settings_dict: dict[str, Any],
     ) -> tuple[str, str | None]:
         if not payload:
-            return "⚠️ ยังไม่มีผลนับดอกไม้ — กรุณากด **นับดอกไม้** ก่อนกดส่งผลไปยัง API", None
+            return "[แจ้งเตือน] ยังไม่มีผลนับดอกไม้ — กรุณากด **นับดอกไม้** ก่อนกดส่งผลไปยัง API", None
         cfg = ApiSettings.model_validate(settings_dict or initial_api_settings.model_dump())
         # Refresh device_id in case Settings was updated after counting
         payload_to_send = {**payload, "device_id": cfg.device_id}
@@ -1348,13 +1529,13 @@ def build_gradio_app(
         log_file = append_dispatch_log(dispatch_csv_path, payload_to_send, res)
         if res.success:
             status_md = (
-                f"✅ **ส่งผลไปที่ API สำเร็จ!** (`{res.http_method} {res.api_url}` -> **HTTP {res.status_code}**, {res.elapsed_ms} ms)\n"
+                f"[สำเร็จ] **ส่งผลไปที่ API สำเร็จ!** (`{res.http_method} {res.api_url}` -> **HTTP {res.status_code}**, {res.elapsed_ms} ms)\n"
                 f"- Total: `{payload_to_send['summary']['total_count']}` | Good: `{payload_to_send['summary']['good_count']} ({payload_to_send['summary']['good_pct']}%)` | Bad: `{payload_to_send['summary']['bad_count']} ({payload_to_send['summary']['bad_pct']}%)`\n"
                 f"```text\n{res.response_preview or '(OK)'}\n```"
             )
         else:
             status_md = (
-                f"❌ **ส่ง API ไม่สำเร็จ:** `{res.error}` ({res.elapsed_ms} ms) *(บันทึกประวัติลง `dispatch_log.csv` แล้ว)*\n"
+                f"[ผิดพลาด] **ส่ง API ไม่สำเร็จ:** `{res.error}` ({res.elapsed_ms} ms) *(บันทึกประวัติลง `dispatch_log.csv` แล้ว)*\n"
                 f"```text\n{res.response_preview}\n```"
             )
         return status_md, str(log_file)
@@ -1574,11 +1755,10 @@ def build_gradio_app(
             focus_metrics=focus,
             settings=cfg,
         )
-        f_icon = {"SHARP": "🟢", "SOFT": "🟡", "BLURRY": "🔴"}.get(focus.status, "⚪")
         status = (
             f"**Total:** `{res.total_count}` | **Good:** `{res.good_count} ({res.good_pct:.1f}%)` | "
             f"**Bad:** `{res.bad_count} ({res.bad_pct:.1f}%)` | "
-            f"{f_icon} **Focus:** `{focus.status} ({focus.score:.0f})` | "
+            f"**Focus:** `{focus.status} ({focus.score:.0f})` | "
             f"**Conf:** `{eff_conf:.2f}` | **Latency:** `{res.latency_ms:.1f} ms`"
         )
         return annotated, status, payload
@@ -1682,7 +1862,7 @@ def build_gradio_app(
                     render_kiosk_status_strip(model_label),
                     render_kiosk_kpi_cards(None),
                     render_kiosk_class_list_html(None, engine.registry),
-                    "<div class='atflower-api-bar'>⚠️ กรุณาถ่ายภาพหรืออัปโหลดภาพดอกไม้ฝั่งซ้ายก่อนกดนับ</div>",
+                    "<div class='atflower-api-bar'>กรุณาถ่ายภาพหรืออัปโหลดภาพดอกไม้ฝั่งซ้ายก่อนกดนับ</div>",
                     render_species_breakdown_html(None),
                     "{}",
                     None,
@@ -1723,14 +1903,14 @@ def build_gradio_app(
                 note=note or "",
             )
             status_bar = (
-                f"<div class='atflower-api-bar'>✅ นับเสร็จแล้ว ({res.total_count} ดอก) — "
-                f"แตะ <b>📤 2. ส่งผล API</b> เพื่อยืนยันส่ง</div>"
+                f"<div class='atflower-api-bar'>{_svg_icon('check', '#4ade80', 13)}นับเสร็จแล้ว ({res.total_count} ดอก) — "
+                f"แตะ <b>2. ส่งผล API</b> เพื่อยืนยันส่ง</div>"
             )
             # Option A: hide input camera, show annotated detection result full-size!
             return (
                 gr.update(visible=False),
                 gr.update(visible=True, value=annotated),
-                gr.update(visible=True, value="👁️ ดูภาพต้นฉบับ"),
+                gr.update(visible=True, value="ดูภาพต้นฉบับ"),
                 render_kiosk_status_strip(tag, focus=focus, latency_ms=res.latency_ms),
                 render_kiosk_kpi_cards(res),
                 render_kiosk_class_list_html(res, engine.registry),
@@ -1750,7 +1930,7 @@ def build_gradio_app(
                 render_kiosk_status_strip(model_label),
                 render_kiosk_kpi_cards(None),
                 render_kiosk_class_list_html(None, engine.registry),
-                "<div class='atflower-api-bar'>📷 พร้อมรับถาดใหม่ — ถ่ายภาพแล้วกด <b>🔍 1. นับดอกไม้</b></div>",
+                "<div class='atflower-api-bar'>พร้อมรับถาดใหม่ — ถ่ายภาพแล้วกด <b>1. นับดอกไม้</b></div>",
                 None,
                 False,
                 False,
@@ -1761,13 +1941,13 @@ def build_gradio_app(
                 return (
                     gr.update(visible=True),
                     gr.update(visible=False),
-                    gr.update(value="🏷️ ดูผลตีกรอบ"),
+                    gr.update(value="ดูผลตีกรอบ"),
                     False,
                 )
             return (
                 gr.update(visible=False),
                 gr.update(visible=True),
-                gr.update(value="👁️ ดูภาพต้นฉบับ"),
+                gr.update(value="ดูภาพต้นฉบับ"),
                 True,
             )
 
@@ -1780,14 +1960,14 @@ def build_gradio_app(
                 return (
                     gr.update(visible=False),
                     "",
-                    "<div class='atflower-api-bar'>⚠️ ยังไม่มีผลนับ — กรุณากด <b>🔍 1. นับดอกไม้</b> ก่อนส่ง API</div>",
+                    f"<div class='atflower-api-bar'>{_svg_icon('warn', '#fbbf24', 13)}ยังไม่มีผลนับ — กรุณากด <b>1. นับดอกไม้</b> ก่อนส่ง API</div>",
                 )
             cfg = ApiSettings.model_validate(settings_dict or initial_api_settings.model_dump())
             modal_html = render_kiosk_confirm_modal_html(payload, cfg, already_sent=already_sent)
-            return gr.update(visible=True), modal_html, "<div class='atflower-api-bar'>⏳ รอยืนยันการส่งข้อมูลในหน้าต่าง Popup...</div>"
+            return gr.update(visible=True), modal_html, "<div class='atflower-api-bar'>รอยืนยันการส่งข้อมูลในหน้าต่าง Popup...</div>"
 
         def _kiosk_cancel_confirm() -> tuple[Any, str]:
-            return gr.update(visible=False), "<div class='atflower-api-bar'>↩️ ยกเลิกการส่ง — ตรวจสอบยอดใหม่ได้</div>"
+            return gr.update(visible=False), "<div class='atflower-api-bar'>ยกเลิกการส่ง — ตรวจสอบยอดใหม่ได้</div>"
 
         def _kiosk_confirm_dispatch(
             payload: dict[str, Any] | None,
@@ -1797,7 +1977,7 @@ def build_gradio_app(
             if not payload:
                 return (
                     gr.update(visible=False),
-                    "<div class='atflower-api-bar'>⚠️ ไม่พบข้อมูลผลนับ</div>",
+                    f"<div class='atflower-api-bar'>{_svg_icon('warn', '#fbbf24', 13)}ไม่พบข้อมูลผลนับ</div>",
                     dl_upd,
                     False,
                     recent_html,
@@ -1810,13 +1990,13 @@ def build_gradio_app(
             if res.success:
                 bar = (
                     f"<div class='atflower-api-bar atflower-api-bar-ok'>"
-                    f"✅ ส่ง API สำเร็จ (HTTP {res.status_code}, {res.elapsed_ms} ms) — กด <b>📷 ถาดใหม่</b> ได้เลย</div>"
+                    f"{_svg_icon('check', '#4ade80', 13)}ส่ง API สำเร็จ (HTTP {res.status_code}, {res.elapsed_ms} ms) — กด <b>ถาดใหม่</b> ได้เลย</div>"
                 )
                 return gr.update(visible=False), bar, dl_upd, True, recent_html
             err_txt = html.escape(str(res.error or "Unknown error"))
             bar = (
                 f"<div class='atflower-api-bar atflower-api-bar-err'>"
-                f"❌ ส่งไม่สำเร็จ: {err_txt} (สำรองลง CSV แล้ว)</div>"
+                f"{_svg_icon('x', '#fca5a5', 13)}ส่งไม่สำเร็จ: {err_txt} (สำรองลง CSV แล้ว)</div>"
             )
             return gr.update(visible=False), bar, dl_upd, False, recent_html
 
@@ -1832,26 +2012,26 @@ def build_gradio_app(
             showing_result_state = gr.State(False)
 
             # ---- TAB 1: Zero-Scroll 800x480 Flower Inspection ----
-            with gr.Tab("🌸 ตรวจนับดอกไม้"):
+            with gr.Tab("ตรวจนับดอกไม้"):
                 with gr.Row(elem_classes=["atflower-kiosk-row"]):
                     # Left Column: Option A Single Auto-Switching Image Area
                     with gr.Column(scale=5, elem_classes=["atflower-kiosk-col"]):
                         k_in = gr.Image(
                             sources=["webcam", "upload"],
                             type="numpy",
-                            label="📷 กล้อง ZW LRCP FHD / อัปโหลดภาพ",
+                            label="กล้อง ZW LRCP FHD / อัปโหลดภาพ",
                             height=332,
                             visible=True,
                         )
                         k_out = gr.Image(
                             type="numpy",
-                            label="🏷️ ผลตรวจจับ YOLO (เขียว=ดี / แดง=เสีย)",
+                            label="ผลตรวจจับ YOLO (เขียว=ดี / แดง=เสีย)",
                             height=332,
                             visible=False,
                         )
                         with gr.Row(elem_id="atflower-kiosk-left-actions"):
-                            k_new_tray_btn = gr.Button("📷 ถาดใหม่ / ล้างภาพ", variant="secondary", size="sm")
-                            k_toggle_btn = gr.Button("👁️ ดูภาพต้นฉบับ", variant="secondary", size="sm", visible=False)
+                            k_new_tray_btn = gr.Button("ถาดใหม่ / ล้างภาพ", variant="secondary", size="sm")
+                            k_toggle_btn = gr.Button("ดูภาพต้นฉบับ", variant="secondary", size="sm", visible=False)
 
                     # Right Column: 1-Line Status + 3 KPI Cards + Clean Class List + 2 Big Action Buttons
                     with gr.Column(scale=5, elem_classes=["atflower-kiosk-col"]):
@@ -1859,26 +2039,26 @@ def build_gradio_app(
                         k_kpi_cards = gr.HTML(render_kiosk_kpi_cards(None))
                         k_cls_html = gr.HTML(render_kiosk_class_list_html(None, engine.registry))
                         with gr.Row(elem_id="atflower-kiosk-actions"):
-                            k_count_btn = gr.Button("🔍 1. นับดอกไม้", variant="primary")
-                            k_send_btn = gr.Button("📤 2. ส่งผล API", variant="secondary")
+                            k_count_btn = gr.Button("1. นับดอกไม้", variant="primary")
+                            k_send_btn = gr.Button("2. ส่งผล API", variant="secondary")
                         k_api_bar = gr.HTML("<div class='atflower-api-bar'>สถานะ API: พร้อมส่ง (มีหน้าต่างยืนยันก่อนส่ง)</div>")
 
             # ---- TAB 2: Details, Species Breakdown & Dispatch History (Clean 3 Sub-Tabs) ----
-            with gr.Tab("📊 รายละเอียด & ประวัติ"):
+            with gr.Tab("รายละเอียด & ประวัติ"):
                 with gr.Tabs(elem_classes=["atflower-subtabs"]):
-                    with gr.Tab("🌿 แยกรายสายพันธุ์"):
+                    with gr.Tab("แยกรายสายพันธุ์"):
                         k_species_html = gr.HTML(render_species_breakdown_html(None))
 
-                    with gr.Tab("🧾 ประวัติส่ง API"):
+                    with gr.Tab("ประวัติส่ง API"):
                         with gr.Row(elem_classes=["atflower-history-bar"]):
                             with gr.Column(scale=5, min_width=0):
                                 gr.HTML(
-                                    "<div style='font-size:12.5px;color:#94a3b8;padding:4px 2px;white-space:nowrap;'>"
-                                    "🧾 ประวัติการส่ง API (25 ล่าสุด)</div>"
+                                    "<div style='font-size:12.5px;color:#cbd5e1;padding:4px 2px;white-space:nowrap;'>"
+                                    "ประวัติการส่ง API (25 ล่าสุด)</div>"
                                 )
-                            k_refresh_hist_btn = gr.Button("🔄 รีเฟรช", size="sm", scale=2, min_width=95)
+                            k_refresh_hist_btn = gr.Button("รีเฟรช", size="sm", scale=2, min_width=95)
                             k_log_dl_btn = gr.DownloadButton(
-                                "📥 ดาวน์โหลด CSV",
+                                "ดาวน์โหลด CSV",
                                 value=init_csv_val,
                                 interactive=bool(init_csv_val),
                                 size="sm",
@@ -1891,7 +2071,7 @@ def build_gradio_app(
                         k_json_preview = gr.Code(label="JSON Payload ล่าสุด", language="json", lines=13)
 
             # ---- TAB 3: Clean Settings (Persistent Top LAN+PIN Bar + 3 Focused Sub-Tabs) ----
-            with gr.Tab("⚙️ โมเดล & ตั้งค่า"):
+            with gr.Tab("โมเดล & ตั้งค่า"):
                 with gr.Row(elem_classes=["atflower-settings-topbar"]):
                     with gr.Column(scale=6, min_width=0):
                         k_mini_strip = gr.HTML(
@@ -1899,18 +2079,18 @@ def build_gradio_app(
                         )
                     k_admin_pin = gr.Textbox(
                         value="",
-                        placeholder="🔐 PIN (0000)",
+                        placeholder="PIN (0000)",
                         show_label=False,
                         container=False,
                         type="password",
                         scale=2,
                         min_width=125,
                     )
-                    k_telemetry_refresh_btn = gr.Button("🔄 รีเฟรช", size="sm", scale=0, min_width=88)
+                    k_telemetry_refresh_btn = gr.Button("รีเฟรช", size="sm", scale=0, min_width=88)
 
                 with gr.Tabs(elem_classes=["atflower-subtabs"]):
                     # Sub-Tab 3.1: Model & Detection Parameters
-                    with gr.Tab("🎯 โมเดล"):
+                    with gr.Tab("โมเดล"):
                         with gr.Row(elem_classes=["atflower-upload-row"]):
                             k_model_dd = gr.Dropdown(
                                 choices=model_choices,
@@ -1918,7 +2098,7 @@ def build_gradio_app(
                                 label="เลือกโมเดล YOLO (YOLOv8 / YOLO11 / YOLO26 — .hef / NCNN / ONNX)",
                                 scale=7,
                             )
-                            k_refresh_btn = gr.Button("🔄 สแกนโมเดล", size="sm", scale=2, min_width=110)
+                            k_refresh_btn = gr.Button("สแกนโมเดล", size="sm", scale=2, min_width=110)
                         k_hw_md = gr.HTML(
                             f"<div style='font-size:12px;color:#cbd5e1;padding:1px 2px;'><b>Runtime:</b> {html.escape(hw_badge)} | พบ <b>{len(model_choices)}</b> โมเดลพร้อมรัน</div>"
                         )
@@ -1929,7 +2109,7 @@ def build_gradio_app(
                             k_imgsz = gr.Dropdown([640, 960], value=640, label="Image Size", scale=2)
                             k_hailo_sim = gr.Checkbox(value=False, label="Hailo INT8 (-0.05)", scale=2)
                             k_note = gr.Textbox(label="หมายเหตุ / รหัสล็อต (Optional)", value="", scale=4)
-                        with gr.Accordion("🧪 ขั้นสูง: โหลดไฟล์น้ำหนักเดี่ยวชั่วคราว (.pt / .onnx / .hef)", open=False):
+                        with gr.Accordion("ขั้นสูง: โหลดไฟล์น้ำหนักเดี่ยวชั่วคราว (.pt / .onnx / .hef)", open=False):
                             k_custom_w = gr.File(
                                 show_label=False,
                                 type="filepath",
@@ -1938,7 +2118,7 @@ def build_gradio_app(
                             )
 
                     # Sub-Tab 3.2: Clean .zip Model Bundle Upload & Safe Delete
-                    with gr.Tab("📦 แพ็กเกจ (.zip)"):
+                    with gr.Tab("แพ็กเกจ (.zip)"):
                         with gr.Row(elem_classes=["atflower-upload-row"]):
                             k_zip_upload = gr.File(
                                 show_label=False,
@@ -1949,7 +2129,7 @@ def build_gradio_app(
                                 scale=5,
                             )
                             k_zip_install_btn = gr.Button(
-                                "📦 ติดตั้ง (.zip) & รีเฟรชโมเดล",
+                                "ติดตั้ง (.zip) & รีเฟรชโมเดล",
                                 variant="primary",
                                 scale=3,
                             )
@@ -1962,7 +2142,7 @@ def build_gradio_app(
                                 label="เลือกแพ็กเกจโมเดลเก่าที่จะลบ",
                                 scale=5,
                             )
-                            k_del_btn = gr.Button("🗑️ ลบโมเดลเก่า", variant="stop", scale=3)
+                            k_del_btn = gr.Button("ลบโมเดลเก่า", variant="stop", scale=3)
                         k_del_confirm = gr.Checkbox(
                             value=False,
                             label="ยืนยันการลบแพ็กเกจที่เลือกอย่างถาวร (ไม่สามารถกู้คืนได้)",
@@ -1970,7 +2150,7 @@ def build_gradio_app(
                         k_del_status = gr.Markdown()
 
                     # Sub-Tab 3.3: API Dispatch, PIN Change & Full Hardware Telemetry
-                    with gr.Tab("📡 API & เครื่อง"):
+                    with gr.Tab("API & เครื่อง"):
                         with gr.Column(elem_classes=["atflower-api-form"]):
                             with gr.Row():
                                 s_url = gr.Textbox(
@@ -1993,10 +2173,10 @@ def build_gradio_app(
                                     scale=3,
                                 )
                                 s_zero = gr.Checkbox(value=initial_api_settings.include_zero_classes, label="ส่งครบ 10 คลาส (รวม 0)", scale=2)
-                                s_save_btn = gr.Button("💾 บันทึก", variant="primary", size="sm", scale=1, min_width=95)
-                                s_test_btn = gr.Button("🧪 ทดสอบ API", variant="secondary", size="sm", scale=1, min_width=110)
+                                s_save_btn = gr.Button("บันทึก", variant="primary", size="sm", scale=1, min_width=95)
+                                s_test_btn = gr.Button("ทดสอบ API", variant="secondary", size="sm", scale=1, min_width=110)
                             s_msg = gr.Markdown()
-                            with gr.Accordion("🌐 รายละเอียด LAN URL & สุขภาพฮาร์ดแวร์ Pi 5 เต็ม", open=False):
+                            with gr.Accordion("รายละเอียด LAN URL & สุขภาพฮาร์ดแวร์ Pi 5 เต็ม", open=False):
                                 k_telemetry_html = gr.HTML(
                                     render_lan_telemetry_html(models_root_dir, server_port, len(model_choices))
                                 )
@@ -2006,8 +2186,8 @@ def build_gradio_app(
                 with gr.Column(elem_id="atflower-confirm-card"):
                     k_confirm_body = gr.HTML("")
                     with gr.Row(elem_id="atflower-confirm-btns"):
-                        k_confirm_cancel_btn = gr.Button("❌ ยกเลิก (กลับไปตรวจใหม่)", variant="secondary")
-                        k_confirm_ok_btn = gr.Button("✅ ยืนยันส่ง API เลย", variant="primary")
+                        k_confirm_cancel_btn = gr.Button("ยกเลิก (กลับไปตรวจใหม่)", variant="secondary")
+                        k_confirm_ok_btn = gr.Button("ยืนยันส่ง API เลย", variant="primary")
 
             # ---- Event Wiring ----
             k_refresh_hist_btn.click(
@@ -2156,7 +2336,7 @@ def build_gradio_app(
                             label="Model Version (.hef / NCNN / .onnx / .pt)",
                             scale=4,
                         )
-                        ins_refresh_btn = gr.Button("🔄 Refresh", size="sm", scale=1)
+                        ins_refresh_btn = gr.Button("Refresh", size="sm", scale=1)
                     ins_custom_w = gr.File(label="Or Upload Custom Weight (.pt / .onnx / .hef)", type="filepath")
                     with gr.Row():
                         ins_conf = gr.Slider(
@@ -2428,17 +2608,17 @@ def build_gradio_app(
                     )
                 set_admin_pin = gr.Textbox(
                     value="",
-                    placeholder="🔐 Admin PIN (ค่าเริ่มต้น: 0000)",
+                    placeholder="Admin PIN (ค่าเริ่มต้น: 0000)",
                     show_label=False,
                     container=False,
                     type="password",
                     scale=2,
                     min_width=160,
                 )
-                set_telemetry_refresh_btn = gr.Button("🔄 รีเฟรช", size="sm", scale=0, min_width=95)
+                set_telemetry_refresh_btn = gr.Button("รีเฟรช", size="sm", scale=0, min_width=95)
 
             with gr.Tabs(elem_classes=["atflower-subtabs"]):
-                with gr.Tab("📦 แพ็กเกจโมเดล (.zip)"):
+                with gr.Tab("แพ็กเกจโมเดล (.zip)"):
                     with gr.Row(elem_classes=["atflower-upload-row"]):
                         set_zip_upload = gr.File(
                             label="อัปโหลดไฟล์ atflower_rpi5_deploy_*.zip จาก Colab Stage 4",
@@ -2449,7 +2629,7 @@ def build_gradio_app(
                             scale=5,
                         )
                         set_zip_install_btn = gr.Button(
-                            "📦 ติดตั้งแพ็กเกจ (.zip) & รีเฟรชโมเดล",
+                            "ติดตั้งแพ็กเกจ (.zip) & รีเฟรชโมเดล",
                             variant="primary",
                             scale=3,
                         )
@@ -2462,14 +2642,14 @@ def build_gradio_app(
                             label="เลือกแพ็กเกจโมเดลเก่าที่จะลบ",
                             scale=5,
                         )
-                        set_del_btn = gr.Button("🗑️ ลบโมเดลเก่า", variant="stop", scale=3)
+                        set_del_btn = gr.Button("ลบโมเดลเก่า", variant="stop", scale=3)
                     set_del_confirm = gr.Checkbox(
                         value=False,
                         label="ยืนยันการลบแพ็กเกจที่เลือกอย่างถาวร (ไม่สามารถกู้คืนได้)",
                     )
                     set_del_status = gr.Markdown()
 
-                with gr.Tab("📡 ตั้งค่า API & สุขภาพเครื่อง"):
+                with gr.Tab("ตั้งค่า API & สุขภาพเครื่อง"):
                     gr.Markdown(
                         f"ค่าที่บันทึกจะถูกเก็บลงไฟล์ Local (`{resolved_settings_path}`, `chmod 600`) และไม่ถูก Commit ขึ้น GitHub"
                     )
@@ -2508,8 +2688,8 @@ def build_gradio_app(
                             scale=2,
                         )
                     with gr.Row():
-                        set_save_btn = gr.Button("💾 บันทึกการตั้งค่า (Save Settings)", variant="primary")
-                        set_test_btn = gr.Button("🧪 ทดสอบการเชื่อมต่อ API (Test Send)", variant="secondary")
+                        set_save_btn = gr.Button("บันทึกการตั้งค่า (Save Settings)", variant="primary")
+                        set_test_btn = gr.Button("ทดสอบการเชื่อมต่อ API (Test Send)", variant="secondary")
                     set_status = gr.Markdown()
                     set_telemetry_html = gr.HTML(
                         render_lan_telemetry_html(models_root_dir, server_port, len(model_choices))

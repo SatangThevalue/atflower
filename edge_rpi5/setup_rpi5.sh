@@ -130,6 +130,10 @@ pip install --upgrade pip setuptools wheel
 echo "[6/7] Installing ATFlower + Gradio UI + ARM64 NCNN dependencies..."
 pip install -e "${APP_DIR}[ml,ui]"
 pip install ncnn || echo "  [WARN] Could not install optional 'ncnn' wheel; ONNX/Hailo remain available."
+if command -v apt-get >/dev/null 2>&1 && ! dpkg -s fonts-noto-color-emoji >/dev/null 2>&1; then
+    echo "  [INFO] Installing optional color emoji font (fonts-noto-color-emoji)..."
+    sudo apt-get install -y fonts-noto-color-emoji >/dev/null 2>&1 || true
+fi
 
 echo "[7/7] Verifying Python runtime imports..."
 python -c "

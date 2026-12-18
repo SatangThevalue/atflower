@@ -468,3 +468,46 @@ def test_zip_bundle_install_delete_lan_telemetry_and_admin_pin(repo_root: Path, 
     kiosk_app = build_gradio_app(engine=engine, ui_mode="kiosk_7inch", api_settings_path=settings_path, server_port=7865)
     full_app = build_gradio_app(engine=engine, ui_mode="full_inspector", api_settings_path=settings_path, server_port=7865)
     assert kiosk_app is not None and full_app is not None
+
+
+def test_zero_tofu_icons_and_semantic_confirm_modal(repo_root: Path) -> None:
+    """Guarantee zero missing-glyph Unicode emojis in Pi 5 UI modules and semantic modal CSS classes."""
+    import re
+
+    from atflower.ui.api_client import ApiSettings
+    from atflower.ui.gradio_app import KIOSK_DARK_HEAD, render_kiosk_confirm_modal_html
+
+    emoji_re = re.compile(r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f]")
+    for rel in (
+        "src/atflower/ui/gradio_app.py",
+        "src/atflower/ui/bundle_installer.py",
+        "src/atflower/ui/hailo_runtime.py",
+    ):
+        src = (repo_root / rel).read_text(encoding="utf-8")
+        found = emoji_re.findall(src)
+        assert not found, f"Found Pi 5 tofu-risk Unicode emoji(s) {set(found)} in {rel}"
+
+    assert "lockDark" in KIOSK_DARK_HEAD and "MutationObserver" in KIOSK_DARK_HEAD
+
+    sample_payload = {
+        "model_label": "yolov8s (NCNN)",
+        "summary": {"total_count": 61, "good_count": 49, "bad_count": 12, "good_pct": 80.3, "bad_pct": 19.7},
+        "classes": [
+            {"class_id": 2, "class_name": "2: marigold_bad", "quality": "bad", "count": 12, "percentage": 19.7},
+            {"class_id": 3, "class_name": "3: dianthus_good", "quality": "good", "count": 49, "percentage": 80.3},
+        ],
+    }
+    modal_html = render_kiosk_confirm_modal_html(sample_payload, ApiSettings(api_url=""), already_sent=True)
+    for cls in (
+        "atflower-modal-title",
+        "atflower-modal-warn",
+        "atflower-modal-err",
+        "atflower-modal-meta",
+        "atflower-modal-list",
+        "atflower-modal-row",
+        "atflower-dot-good",
+        "atflower-dot-bad",
+        "<svg",
+    ):
+        assert cls in modal_html, f"Expected semantic class/icon '{cls}' in confirm modal HTML"
+    assert not emoji_re.findall(modal_html)

@@ -276,7 +276,7 @@ def install_model_bundle_zip(
             size_mb = _dir_size_mb(final_dir)
             action_th = "อัปเดตทับแพ็กเกจเดิม" if replaced else "ติดตั้งแพ็กเกจใหม่"
             msg = (
-                f"✅ {action_th} `{bundle_name}` สำเร็จ ({size_mb:.1f} MB) — "
+                f"[สำเร็จ] {action_th} `{bundle_name}` ({size_mb:.1f} MB) — "
                 f"HEF: {hef_n} | NCNN: {ncnn_n} | ONNX: {onnx_n} | PT: {pt_n}"
             )
             logger.info("[BundleInstaller] %s -> %s", msg, final_dir)
@@ -318,7 +318,7 @@ def delete_installed_bundle(bundle_name: str, models_root: Path | None) -> Bundl
 
     freed_mb = _dir_size_mb(target)
     shutil.rmtree(target)
-    msg = f"🗑️ ลบแพ็กเกจ `{clean}` เรียบร้อย (คืนพื้นที่ {freed_mb:.1f} MB)"
+    msg = f"[ลบแล้ว] ลบแพ็กเกจ `{clean}` เรียบร้อย (คืนพื้นที่ {freed_mb:.1f} MB)"
     logger.info("[BundleInstaller] %s", msg)
     return BundleDeleteResult(True, clean, freed_mb, msg)
 

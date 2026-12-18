@@ -46,16 +46,16 @@ def detect_rpi5_hardware_status() -> dict[str, Any]:
     hailo_sdk = has_hailo_python_sdk()
 
     if hailo_dev and hailo_sdk:
-        badge = "🟢 Hailo-10H NPU Ready (/dev/hailo0)"
+        badge = "[Hailo-10H READY] AI HAT+ 2 NPU (/dev/hailo0)"
         mode = "hailo10h_npu"
     elif hailo_dev and not hailo_sdk:
-        badge = "🟠 /dev/hailo0 พบแล้ว แต่ venv ไม่เห็น hailo_platform (ใช้ --system-site-packages) — ใช้ NCNN/ONNX ชั่วคราว"
+        badge = "[Hailo-10H] พบ /dev/hailo0 แต่ venv ไม่เห็น hailo_platform (ใช้ --system-site-packages) — ใช้ NCNN/ONNX ชั่วคราว"
         mode = "hailo_missing_sdk"
     elif is_arm64:
-        badge = "🟡 Raspberry Pi 5 CPU / ARM64 NCNN Mode"
+        badge = "[ARM64 NCNN] Raspberry Pi 5 CPU Mode"
         mode = "rpi5_cpu_ncnn"
     else:
-        badge = "💻 Colab / PC Mode (PyTorch / ONNX / NCNN)"
+        badge = "[Colab / PC] PyTorch / ONNX / NCNN Mode"
         mode = "colab_pc"
 
     return {
