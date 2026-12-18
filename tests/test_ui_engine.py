@@ -336,7 +336,14 @@ def test_zip_bundle_install_delete_lan_telemetry_and_admin_pin(repo_root: Path, 
         install_model_bundle_zip,
         list_installed_bundles,
     )
-    from atflower.ui.gradio_app import build_gradio_app, render_lan_telemetry_html
+    from atflower.ui.gradio_app import (
+        build_gradio_app,
+        render_dispatch_history_html,
+        render_installed_bundles_html,
+        render_lan_mini_strip_html,
+        render_lan_telemetry_html,
+        render_species_breakdown_html,
+    )
 
     models_root = tmp_path / "models"
     models_root.mkdir()
@@ -407,6 +414,24 @@ def test_zip_bundle_install_delete_lan_telemetry_and_admin_pin(repo_root: Path, 
     assert tel["disk_total_gb"] > 0
     tel_html = render_lan_telemetry_html(models_root, server_port=7865, model_count=2)
     assert "LAN Management Console" in tel_html and ":7865" in tel_html
+    mini_html = render_lan_mini_strip_html(models_root, server_port=7865, model_count=2)
+    assert ":7865" in mini_html and "2 โมเดล" in mini_html
+    bundle_html = render_installed_bundles_html(models_root)
+    assert "exp_v2" in bundle_html and "NCNN ×1" in bundle_html
+    assert "ยังไม่มีแพ็กเกจโมเดล" in render_installed_bundles_html(tmp_path / "empty_models")
+
+    # Species breakdown & dispatch history HTML cards (empty + populated)
+    assert "ยังไม่มีผลตรวจนับ" in render_species_breakdown_html(None)
+    sp_html = render_species_breakdown_html(
+        {
+            "species_summary": [
+                {"species": "marigold", "good_count": 8, "bad_count": 2, "total_count": 10, "good_pct": 80.0, "bad_pct": 20.0}
+            ]
+        }
+    )
+    assert "Marigold" in sp_html and "80.0%" in sp_html and "atflower-bar-good" in sp_html
+
+    assert "ยังไม่มีประวัติการส่ง API" in render_dispatch_history_html([])
 
     csv_path = tmp_path / "dispatch_log.csv"
     for idx in (1, 2):
@@ -432,6 +457,8 @@ def test_zip_bundle_install_delete_lan_telemetry_and_admin_pin(repo_root: Path, 
     recent = load_recent_dispatch_rows(csv_path, limit=10)
     assert len(recent) == 2
     assert recent[0]["total_count"] == "2"  # newest first
+    hist_html = render_dispatch_history_html(recent)
+    assert "SENT (200)" in hist_html and "yolov8" in hist_html
 
     # 8. Both Gradio UI modes construct cleanly with installed models
     engine = ATFlowerInferenceEngine(
